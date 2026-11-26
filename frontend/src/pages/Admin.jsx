@@ -1,7 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { io } from 'socket.io-client';
-import { QRCodeSVG } from 'qrcode.react';
+import { QRCodeCanvas } from 'qrcode.react';
 import {
   Sparkles,
   Upload,
@@ -35,9 +34,8 @@ import {
   getSettings,
   updateSettings,
   getWhatsAppLogs,
-  getQrPngUrl,
-  SOCKET_ORIGIN,
 } from '../services/api';
+import { subscribeRoom } from '../services/realtime';
 
 const SAMPLE_MENU_TEXT = `HOT COFFEE & CHAI
 Filter Coffee - 40
@@ -90,6 +88,7 @@ function Admin() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [qrTargetUrl, setQrTargetUrl] = useState(`${window.location.origin}/menu`);
+  const qrWrapRef = useRef(null);
 
   // AI Digest & WhatsApp Outbox state
   const [digestData, setDigestData] = useState(null);
@@ -102,13 +101,13 @@ function Admin() {
   useEffect(() => {
     loadInitialData();
 
-    const socket = io(SOCKET_ORIGIN, { transports: ['websocket', 'polling'] });
-    socket.on('connect', () => socket.emit('join-admin'));
-    socket.on('whatsapp-dispatched', (log) => {
-      setWhatsappLogs((prev) => [log, ...prev].slice(0, 50));
+    return subscribeRoom('admin', {
+      events: {
+        'whatsapp-dispatched': (log) => {
+          setWhatsappLogs((prev) => [log, ...prev].slice(0, 50));
+        },
+      },
     });
-
-    return () => socket.disconnect();
   }, []);
 
   const loadInitialData = async () => {
@@ -873,8 +872,11 @@ function Admin() {
               </h3>
               <p className="text-sm text-stone-500 mt-1">{settings.tagline}</p>
 
-              <div className="my-6 inline-block p-5 bg-white rounded-3xl border-2 border-stone-900 shadow-sm">
-                <QRCodeSVG value={qrTargetUrl} size={220} level="H" />
+              <div
+                ref={qrWrapRef}
+                className="my-6 inline-block p-5 bg-white rounded-3xl border-2 border-stone-900 shadow-sm"
+              >
+                <QRCodeCanvas value={qrTargetUrl} size={220} level="H" />
               </div>
 
               <div className="bg-stone-900 text-white rounded-2xl p-4 text-xs space-y-1 max-w-xs mx-auto">
@@ -887,13 +889,21 @@ function Admin() {
               </div>
 
               <div className="flex gap-3 mt-6 no-print">
-                <a
-                  href={getQrPngUrl(qrTargetUrl)}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const canvas = qrWrapRef.current?.querySelector('canvas');
+                    if (!canvas) return;
+                    const link = document.createElement('a');
+                    link.download = 'counter-qr.png';
+                    link.href = canvas.toDataURL('image/png');
+                    link.click();
+                  }}
                   className="flex-1 py-3 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-900 font-semibold text-xs flex items-center justify-center gap-2"
                 >
                   <Download className="w-4 h-4" />
                   Download PNG
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={() => window.print()}

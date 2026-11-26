@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { io } from 'socket.io-client';
-import { SOCKET_ORIGIN } from '../services/api';
+import { subscribeRoom } from '../services/realtime';
 import {
   CheckCircle2,
   Clock,
@@ -35,25 +34,23 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
 
   useEffect(() => {
     if (!order?.id) return;
-    const socket = io(SOCKET_ORIGIN, { transports: ['websocket', 'polling'] });
-    socket.on('connect', () => {
-      socket.emit('join-order', order.id);
+    return subscribeRoom(`order:${order.id}`, {
+      events: {
+        'order-updated': (updated) => {
+          if (updated && updated.id === order.id) {
+            setOrder(updated);
+          }
+        },
+        'whatsapp-dispatched': (log) => {
+          if (log && log.order_id === order.id) {
+            setOrder((prev) => ({
+              ...prev,
+              whatsappLogs: [...(prev.whatsappLogs || []).filter((l) => l.id !== log.id), log],
+            }));
+          }
+        },
+      },
     });
-    socket.on('order-updated', (updated) => {
-      if (updated && updated.id === order.id) {
-        setOrder(updated);
-      }
-    });
-    socket.on('whatsapp-dispatched', (log) => {
-      if (log && log.order_id === order.id) {
-        setOrder((prev) => ({
-          ...prev,
-          whatsappLogs: [...(prev.whatsappLogs || []).filter((l) => l.id !== log.id), log],
-        }));
-      }
-    });
-
-    return () => socket.disconnect();
   }, [order?.id]);
 
   if (!order) return null;

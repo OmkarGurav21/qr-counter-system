@@ -1,0 +1,45 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "qr-counter-system",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-27",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
+  },
+  "assets": {
+    "directory": "../frontend/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/ws"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "qr-counter-db",
+      "database_id": "106a9045-7955-44a4-85f5-a98c948c84a0"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "REALTIME_HUB",
+        "class_name": "RealtimeHub"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RealtimeHub"]
+    }
+  ],
+  "vars": {
+    "CAFE_TIMEZONE": "Asia/Kolkata",
+    "PAYMENT_MODE": "auto",
+    "WHATSAPP_MODE": "auto",
+    "GEMINI_MODEL": "gemini-3.8-flash",
+    "APP_PUBLIC_URL": "https://counter.garix.in"
+  }
+}

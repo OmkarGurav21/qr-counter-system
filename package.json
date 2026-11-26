@@ -5,7 +5,9 @@
   "description": "Single-QR Counter Pickup Cafe Ordering System with Payment Gate, WhatsApp & Gemini AI",
   "scripts": {
     "build": "npm --prefix backend install && npm --prefix frontend install && npm --prefix frontend run build",
-    "start": "npm --prefix backend start"
+    "start": "npm --prefix backend start",
+    "cf:build": "node cloudflare/build-frontend.mjs",
+    "cf:deploy": "node cloudflare/deploy.mjs"
   },
   "engines": {
     "node": ">=22.0.0"

@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
-import { io } from 'socket.io-client';
 import {
   Volume2,
   VolumeX,
@@ -13,8 +12,8 @@ import {
 import {
   getKitchenOrders,
   updateOrderStatus,
-  SOCKET_ORIGIN,
 } from '../services/api';
+import { subscribeRoom } from '../services/realtime';
 
 function playChime() {
   try {
@@ -70,36 +69,29 @@ function Kitchen() {
       .then((data) => setOrders(data))
       .catch((err) => console.error('Failed to fetch kitchen orders:', err));
 
-    // Connect to Socket.IO
-    const socket = io(SOCKET_ORIGIN, { transports: ['websocket', 'polling'] });
-
-    socket.on('connect', () => {
-      setConnected(true);
-      socket.emit('join-kitchen');
+    return subscribeRoom('kitchen', {
+      onConnect: () => setConnected(true),
+      onDisconnect: () => setConnected(false),
+      events: {
+        'new-order': (order) => {
+          setOrders((prev) => {
+            if (prev.some((o) => o.id === order.id)) return prev;
+            return [...prev, order];
+          });
+          if (soundRef.current) playChime();
+        },
+        'order-updated': (updated) => {
+          setOrders((prev) => {
+            if (updated.status === 'completed') {
+              return prev.filter((o) => o.id !== updated.id);
+            }
+            const exists = prev.some((o) => o.id === updated.id);
+            if (!exists) return [...prev, updated];
+            return prev.map((o) => (o.id === updated.id ? updated : o));
+          });
+        },
+      },
     });
-
-    socket.on('disconnect', () => setConnected(false));
-
-    socket.on('new-order', (order) => {
-      setOrders((prev) => {
-        if (prev.some((o) => o.id === order.id)) return prev;
-        return [...prev, order];
-      });
-      if (soundRef.current) playChime();
-    });
-
-    socket.on('order-updated', (updated) => {
-      setOrders((prev) => {
-        if (updated.status === 'completed') {
-          return prev.filter((o) => o.id !== updated.id);
-        }
-        const exists = prev.some((o) => o.id === updated.id);
-        if (!exists) return [...prev, updated];
-        return prev.map((o) => (o.id === updated.id ? updated : o));
-      });
-    });
-
-    return () => socket.disconnect();
   }, []);
 
   const handleStatusChange = async (orderId, nextStatus) => {

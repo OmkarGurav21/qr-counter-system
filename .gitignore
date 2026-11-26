@@ -8,4 +8,5 @@ backend/data/
 *.db-shm
 *.log
 frontend/dist/
+.wrangler/
 .DS_Store
