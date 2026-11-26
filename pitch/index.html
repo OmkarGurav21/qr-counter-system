@@ -1,0 +1,1807 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Garix QR Menu System — Faster Table Turns, Zero Commissions & Effortless Operations</title>
+  <meta name="description" content="A complete QR dining and Kitchen Display System built for restaurant and cafe owners. Eliminate paper menus, speed up table turns by 3-5 minutes, and take zero commissions." />
+  <meta name="theme-color" content="#121317" />
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="alternate icon" href="https://garix.in/favicon.svg" />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            bg: '#141519',
+            bgElevated: '#1A1B21',
+            surface: '#202127',
+            surface2: '#282A32',
+            surfaceBorder: '#32343F',
+            brand: '#F5F5F7',
+            muted: '#9499A8',
+            mutedDark: '#606470',
+            accent: '#F97316',
+            accentGlow: 'rgba(249,115,22,0.18)',
+            accentHover: '#EA580C',
+            emerald: '#10B981',
+            emeraldGlow: 'rgba(16,185,129,0.15)',
+            hairline: 'rgba(255,255,255,0.08)',
+            hairlineLight: 'rgba(255,255,255,0.14)',
+          },
+          fontFamily: {
+            display: ['"Instrument Sans"', 'sans-serif'],
+            sans: ['Inter', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+            serif: ['"Instrument Serif"', 'serif'],
+          },
+          letterSpacing: {
+            display: '-0.035em',
+            mono: '0.18em',
+          },
+        },
+      },
+    }
+  </script>
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html { font-feature-settings: "ss01", "ss02", "cv11"; -webkit-font-smoothing: antialiased; }
+    body { background: #141519; color: #F5F5F7; font-family: 'Inter', sans-serif; overflow-x: hidden; }
+
+    /* Background noise texture */
+    .noise {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: 0.035;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+      background-size: 256px 256px; mix-blend-mode: overlay;
+    }
+
+    /* Subtle grid pattern overlay */
+    .grid-bg {
+      background-size: 40px 40px;
+      background-image: linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+                        linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+    }
+
+    /* Scroll fade-in transition */
+    .fade-up {
+      opacity: 0; transform: translateY(28px);
+      transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1), transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .fade-up.visible { opacity: 1; transform: translateY(0); }
+
+    /* Simulator device styling */
+    .simulator-device {
+      width: 320px; height: 600px;
+      background: #0D0E12; border-radius: 2.5rem;
+      border: 8px solid #282A32;
+      box-shadow: 0 25px 60px -15px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.1);
+      position: relative; overflow: hidden; display: flex; flex-direction: column;
+    }
+
+    .pos-screen {
+      background: #181920; border-radius: 1.25rem;
+      border: 1px solid #32343F;
+      box-shadow: 0 25px 60px -15px rgba(0,0,0,0.7);
+      overflow: hidden;
+    }
+
+    .glow-divider {
+      height: 1px;
+      background: linear-gradient(90deg, transparent 0%, rgba(249,115,22,0.4) 50%, transparent 100%);
+    }
+
+    /* Custom buttons */
+    .btn-primary {
+      background: #F97316; color: #0B0B0F; font-weight: 600;
+      padding: 13px 28px; border-radius: 9999px; border: none; cursor: pointer;
+      font-family: 'Inter', sans-serif; font-size: 0.92rem;
+      transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+      box-shadow: 0 4px 20px -2px rgba(249,115,22,0.35);
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .btn-primary:hover {
+      background: #FB923C;
+      box-shadow: 0 8px 28px rgba(249,115,22,0.5);
+      transform: translateY(-2px);
+    }
+    .btn-primary:active { transform: translateY(0); }
+
+    .btn-secondary {
+      background: #202127; color: #F5F5F7; font-weight: 500;
+      padding: 13px 28px; border-radius: 9999px;
+      border: 1px solid rgba(255,255,255,0.12);
+      cursor: pointer; font-family: 'Inter', sans-serif; font-size: 0.92rem;
+      transition: all 0.2s ease;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .btn-secondary:hover {
+      border-color: rgba(255,255,255,0.28);
+      background: #282A32;
+      transform: translateY(-1px);
+    }
+
+    .btn-outline {
+      background: transparent; color: #F5F5F7; font-weight: 500;
+      padding: 12px 24px; border-radius: 9999px; border: 1px solid rgba(255,255,255,0.15);
+      cursor: pointer; font-family: 'Inter', sans-serif; font-size: 0.88rem;
+      transition: all 0.2s ease;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .btn-outline:hover {
+      border-color: rgba(249,115,22,0.6);
+      color: #F97316;
+      background: rgba(249,115,22,0.06);
+    }
+
+    .badge-pill {
+      font-family: 'JetBrains Mono', monospace; font-size: 0.6875rem;
+      text-transform: uppercase; letter-spacing: 0.18em;
+      padding: 6px 14px; border-radius: 9999px;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+
+    .badge-accent {
+      background: rgba(249,115,22,0.12);
+      border: 1px solid rgba(249,115,22,0.3);
+      color: #F97316;
+    }
+
+    .badge-emerald {
+      background: rgba(16,185,129,0.12);
+      border: 1px solid rgba(16,185,129,0.3);
+      color: #34D399;
+    }
+
+    .badge-neutral {
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+      color: #9499A8;
+    }
+
+    /* Interactive tab indicator */
+    .sim-tab-btn {
+      transition: all 0.2s ease;
+      border: 1px solid transparent;
+    }
+    .sim-tab-btn.active {
+      background: #282A32;
+      border-color: rgba(249,115,22,0.35);
+      color: #F5F5F7;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+    }
+
+    /* Live Pulse animation */
+    @keyframes pulse-live {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+    .pulse-live { animation: pulse-live 2s infinite ease-in-out; }
+
+    /* Custom range sliders */
+    input[type=range] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 6px;
+      background: #2C2D35;
+      border-radius: 9999px;
+      outline: none;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #F97316;
+      cursor: pointer;
+      box-shadow: 0 0 12px rgba(249,115,22,0.6);
+      transition: transform 0.15s;
+    }
+    input[type=range]::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    /* Pitch deck slides */
+    .slide-card {
+      min-width: 100%; scroll-snap-align: start;
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .slide-indicator { transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
+    .slide-indicator.active { background: #F97316; width: 28px; }
+
+    /* Custom scrollbar for simulator */
+    .custom-scroll::-webkit-scrollbar { width: 4px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="noise"></div>
+
+  <!-- ==================== HEADER & NAVBAR ==================== -->
+  <nav class="fixed top-0 left-0 right-0 z-50 backdrop-blur-xl bg-bg/80 border-b border-hairline transition-all duration-300" id="main-nav">
+    <div class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+      <!-- Left: Logo -->
+      <a href="#" class="flex items-center gap-2.5 group shrink-0">
+        <span class="font-display font-bold text-lg tracking-display text-white group-hover:text-accent transition-colors">Garix</span>
+        <span class="w-1.5 h-1.5 rounded-full bg-accent shadow-[0_0_8px_#F97316]"></span>
+        <span class="text-xs text-muted/80 font-medium tracking-wide">QR Menu</span>
+      </a>
+
+      <!-- Center: Streamlined Navigation Links -->
+      <div class="hidden md:flex items-center gap-6 lg:gap-8 text-xs lg:text-sm text-muted font-medium">
+        <a href="#simulator" class="hover:text-white transition-colors whitespace-nowrap">Live Demo</a>
+        <a href="#operations" class="hover:text-white transition-colors whitespace-nowrap">Impact</a>
+        <a href="#onboarding" class="hover:text-white transition-colors whitespace-nowrap">48-Hr Setup</a>
+        <a href="#calculator" class="hover:text-white transition-colors whitespace-nowrap">Calculator</a>
+        <a href="#deck" class="hover:text-white transition-colors whitespace-nowrap">Pitch Deck</a>
+      </div>
+
+      <!-- Right: Primary CTA -->
+      <div class="flex items-center gap-3 shrink-0">
+        <a href="#contact" class="btn-primary !py-2 !px-5 text-xs font-semibold whitespace-nowrap">
+          Book Demo
+        </a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ==================== HERO SECTION ==================== -->
+  <section class="relative min-h-screen flex items-center justify-center pt-28 pb-20 overflow-hidden bg-cover bg-center" style="background-image: linear-gradient(to bottom, rgba(20,21,25,0.86) 0%, rgba(20,21,25,0.94) 75%, #141519 100%), url('https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1920&q=80');">
+    <!-- Ambient Radial Glows -->
+    <div class="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] bg-accent/10 rounded-full blur-[140px] pointer-events-none"></div>
+
+    <div class="relative z-10 max-w-6xl mx-auto px-6 text-center">
+      <!-- Eyebrow Pill -->
+      <div class="inline-flex items-center gap-2 badge-pill badge-accent mb-6 fade-up">
+        <span class="w-2 h-2 rounded-full bg-accent pulse-live"></span>
+        Built for Restaurant & Cafe Owners
+      </div>
+
+      <!-- Main Headline -->
+      <h1 class="font-display font-bold text-4xl sm:text-6xl md:text-7xl lg:text-[76px] tracking-display leading-[1.05] mb-8 fade-up">
+        Turn Every Table Into a <br class="hidden sm:block" />
+        <span class="font-serif italic text-accent font-normal">Faster, High-Margin</span> Order Station
+      </h1>
+
+      <!-- Subheadline -->
+      <p class="text-muted text-lg sm:text-xl max-w-3xl mx-auto mb-10 leading-relaxed font-normal fade-up">
+        Eliminate slow ordering bottlenecks, end costly menu reprints, and send orders straight to your kitchen in seconds. <strong>Zero app downloads for your guests, zero commission on your food sales.</strong>
+      </p>
+
+      <!-- CTA Buttons -->
+      <div class="flex flex-wrap items-center justify-center gap-4 mb-16 fade-up">
+        <a href="#simulator" class="btn-primary">
+          <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+          Try the Live 3-in-1 Simulator
+        </a>
+        <a href="#calculator" class="btn-secondary">
+          <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><line x1="12" y1="6" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="18"/></svg>
+          Calculate Your Monthly Savings
+        </a>
+        <a href="#deck" class="btn-outline">
+          Slide Pitch Deck
+        </a>
+      </div>
+
+      <!-- Business Metric Value Highlights Grid -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl mx-auto fade-up">
+        <div class="bg-surface/90 backdrop-blur-md border border-hairline rounded-2xl p-5 text-center transition-all hover:border-hairlineLight">
+          <div class="font-mono text-xs text-muted mb-1">TABLE TURNOVER</div>
+          <div class="font-display font-bold text-2xl sm:text-3xl text-emerald-400">3-5 Min</div>
+          <div class="text-xs text-muted mt-1">Faster seat turnover per table</div>
+        </div>
+        <div class="bg-surface/90 backdrop-blur-md border border-hairline rounded-2xl p-5 text-center transition-all hover:border-hairlineLight">
+          <div class="font-mono text-xs text-muted mb-1">PLATFORM CUT</div>
+          <div class="font-display font-bold text-2xl sm:text-3xl text-accent">0% Fee</div>
+          <div class="text-xs text-muted mt-1">You keep 100% of your revenue</div>
+        </div>
+        <div class="bg-surface/90 backdrop-blur-md border border-hairline rounded-2xl p-5 text-center transition-all hover:border-hairlineLight">
+          <div class="font-mono text-xs text-muted mb-1">GUEST EXPERIENCE</div>
+          <div class="font-display font-bold text-2xl sm:text-3xl text-brand">0 Apps</div>
+          <div class="text-xs text-muted mt-1">Scan phone camera & order</div>
+        </div>
+        <div class="bg-surface/90 backdrop-blur-md border border-hairline rounded-2xl p-5 text-center transition-all hover:border-hairlineLight">
+          <div class="font-mono text-xs text-muted mb-1">PRINTING BUDGET</div>
+          <div class="font-display font-bold text-2xl sm:text-3xl text-brand">₹0 Cost</div>
+          <div class="text-xs text-muted mt-1">Update prices in 5 seconds</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== BUSINESS IMPACT / 4 BOTTLENECKS SOLVED ==================== -->
+  <section id="operations" class="py-24 sm:py-32 relative border-t border-hairline">
+    <div class="max-w-7xl mx-auto px-6">
+      
+      <div class="text-center max-w-3xl mx-auto mb-16">
+        <div class="badge-pill badge-accent mb-4 fade-up">REAL BUSINESS IMPACT</div>
+        <h2 class="font-display font-bold text-3xl sm:text-5xl tracking-display mb-4 fade-up">
+          Four Restaurant Headaches <br />
+          <span class="font-serif italic text-accent font-normal">Solved on Day One</span>
+        </h2>
+        <p class="text-muted text-base sm:text-lg leading-relaxed fade-up">
+          Designed specifically to cut wait times, protect your profit margins, and keep your floor staff calm during peak rush hours.
+        </p>
+      </div>
+
+      <!-- 4 High-Impact Image Cards -->
+      <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
+        
+        <!-- Impact 1: Peak Rush (Crowded Restaurant Filled with Diners) -->
+        <div class="bg-surface border border-hairline hover:border-hairlineLight rounded-3xl overflow-hidden transition-all hover:-translate-y-1 fade-up flex flex-col justify-between group">
+          <div class="h-44 w-full overflow-hidden relative">
+            <img src="https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=600&q=80" alt="Bustling Restaurant Filled With Diners" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+            <div class="absolute inset-0 bg-gradient-to-t from-surface via-surface/30 to-transparent"></div>
+            <span class="absolute top-3 left-3 bg-accent text-black font-mono font-bold text-[10px] uppercase px-2.5 py-1 rounded-full">Speed</span>
+          </div>
+          <div class="p-6 pt-2">
+            <h3 class="font-display font-bold text-lg text-white mb-1.5">End Rush Hour Delays</h3>
+            <p class="text-muted text-xs leading-relaxed mb-4">
+              Guests scan and order in &lt;10s instead of waiting for busy servers during peak hours.
+            </p>
+            <div class="text-accent font-semibold text-xs pt-3 border-t border-hairline">
+              +15% more tables served daily
+            </div>
+          </div>
+        </div>
+
+        <!-- Impact 2: Print Costs (Stack of Paper Receipts & Bills) -->
+        <div class="bg-surface border border-hairline hover:border-hairlineLight rounded-3xl overflow-hidden transition-all hover:-translate-y-1 fade-up flex flex-col justify-between group">
+          <div class="h-44 w-full overflow-hidden relative">
+            <img src="https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=600&q=80" alt="Stack of Printed Paper Receipts and Menu Costs" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+            <div class="absolute inset-0 bg-gradient-to-t from-surface via-surface/30 to-transparent"></div>
+            <span class="absolute top-3 left-3 bg-emerald-500 text-black font-mono font-bold text-[10px] uppercase px-2.5 py-1 rounded-full">Savings</span>
+          </div>
+          <div class="p-6 pt-2">
+            <h3 class="font-display font-bold text-lg text-white mb-1.5">Zero Re-Printing Costs</h3>
+            <p class="text-muted text-xs leading-relaxed mb-4">
+              Update menu prices or seasonal items in 5 seconds from your phone. Zero paper waste.
+            </p>
+            <div class="text-emerald-400 font-semibold text-xs pt-3 border-t border-hairline">
+              Saves ₹15,000–₹35,000/year
+            </div>
+          </div>
+        </div>
+
+        <!-- Impact 3: Order Accuracy (Chef at Pass) -->
+        <div class="bg-surface border border-hairline hover:border-hairlineLight rounded-3xl overflow-hidden transition-all hover:-translate-y-1 fade-up flex flex-col justify-between group">
+          <div class="h-44 w-full overflow-hidden relative">
+            <img src="https://images.unsplash.com/photo-1577219491135-ce391730fb2c?auto=format&fit=crop&w=600&q=80" alt="Chef Preparing Dishes Accurately" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+            <div class="absolute inset-0 bg-gradient-to-t from-surface via-surface/30 to-transparent"></div>
+            <span class="absolute top-3 left-3 bg-purple-500 text-white font-mono font-bold text-[10px] uppercase px-2.5 py-1 rounded-full">Accuracy</span>
+          </div>
+          <div class="p-6 pt-2">
+            <h3 class="font-display font-bold text-lg text-white mb-1.5">Zero Kitchen Mistakes</h3>
+            <p class="text-muted text-xs leading-relaxed mb-4">
+              Notes ("No onion, extra crisp") arrive crystal-clear on the chef screen.
+            </p>
+            <div class="text-purple-400 font-semibold text-xs pt-3 border-t border-hairline">
+              Zero lost chits or food remakes
+            </div>
+          </div>
+        </div>
+
+        <!-- Impact 4: Kitchen Staff Cooking In Commercial Kitchen -->
+        <div class="bg-surface border border-hairline hover:border-hairlineLight rounded-3xl overflow-hidden transition-all hover:-translate-y-1 fade-up flex flex-col justify-between group">
+          <div class="h-44 w-full overflow-hidden relative">
+            <img src="https://images.unsplash.com/photo-1556910103-1c02745aae4d?auto=format&fit=crop&w=600&q=80" alt="Kitchen Chefs Cooking in Commercial Kitchen" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+            <div class="absolute inset-0 bg-gradient-to-t from-surface via-surface/30 to-transparent"></div>
+            <span class="absolute top-3 left-3 bg-blue-500 text-white font-mono font-bold text-[10px] uppercase px-2.5 py-1 rounded-full">Efficiency</span>
+          </div>
+          <div class="p-6 pt-2">
+            <h3 class="font-display font-bold text-lg text-white mb-1.5">Calm Kitchen & Floor Staff</h3>
+            <p class="text-muted text-xs leading-relaxed mb-4">
+              Chefs and servers stay synchronized without ticket confusion or shouting.
+            </p>
+            <div class="text-blue-400 font-semibold text-xs pt-3 border-t border-hairline">
+              Team handles 2x more orders with ease
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==================== INTERACTIVE 3-IN-1 SIMULATOR ==================== -->
+  <section id="simulator" class="py-24 sm:py-32 relative bg-bgElevated/60 border-y border-hairline">
+    <div class="max-w-7xl mx-auto px-6">
+      
+      <!-- Section Header -->
+      <div class="text-center max-w-3xl mx-auto mb-14">
+        <div class="badge-pill badge-accent mb-4 fade-up">TEST DRIVE THE EXPERIENCE</div>
+        <h2 class="font-display font-bold text-3xl sm:text-5xl tracking-display mb-4 fade-up">
+          Try It Yourself in <span class="font-serif italic text-accent font-normal">Real Time</span>
+        </h2>
+        <p class="text-muted text-base sm:text-lg leading-relaxed fade-up">
+          See how smooth the dining flow is. Place a test order on the customer phone below, and watch it instantly chime onto the Kitchen Screen!
+        </p>
+
+        <!-- Simulator View Selector Tabs -->
+        <div class="flex flex-wrap items-center justify-center gap-3 mt-8 fade-up">
+          <button onclick="switchSimView('split')" class="sim-tab-btn active px-5 py-2.5 rounded-full text-xs font-semibold flex items-center gap-2" id="sim-btn-split">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+            Complete View (Guest Phone + Kitchen Screen)
+          </button>
+          <button onclick="switchSimView('customer')" class="sim-tab-btn px-5 py-2.5 rounded-full text-xs font-semibold flex items-center gap-2" id="sim-btn-customer">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            1. Guest Mobile Experience
+          </button>
+          <button onclick="switchSimView('kitchen')" class="sim-tab-btn px-5 py-2.5 rounded-full text-xs font-semibold flex items-center gap-2" id="sim-btn-kitchen">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            2. Kitchen Display Screen
+          </button>
+          <button onclick="switchSimView('admin')" class="sim-tab-btn px-5 py-2.5 rounded-full text-xs font-semibold flex items-center gap-2" id="sim-btn-admin">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            3. Owner Menu & Stock Manager
+          </button>
+        </div>
+      </div>
+
+      <!-- SIMULATOR CONTAINER -->
+      <div class="bg-surface/90 border border-hairline rounded-3xl p-6 sm:p-10 shadow-2xl relative overflow-hidden">
+        
+        <!-- Live status bar on top of simulator -->
+        <div class="flex flex-wrap items-center justify-between gap-4 pb-6 mb-8 border-b border-hairline text-xs font-mono">
+          <div class="flex items-center gap-3">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 pulse-live"></span>
+            <span class="text-brand font-semibold">LIVE RESTAURANT SIMULATOR ACTIVE</span>
+            <span class="text-muted">| Table 04 ↔ Kitchen Screen ↔ Manager Panel</span>
+          </div>
+          <div class="flex items-center gap-4 text-muted">
+            <span>Orders Placed: <strong class="text-brand" id="sim-total-orders-count">2</strong></span>
+            <span>Kitchen Queue: <strong class="text-accent" id="sim-active-tickets-count">2</strong></span>
+            <button onclick="resetSimulator()" class="text-xs text-muted hover:text-accent underline transition-colors">Reset Demo</button>
+          </div>
+        </div>
+
+        <!-- SIMULATOR GRID -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start" id="sim-layout-container">
+          
+          <!-- LEFT / PHONE: Customer Ordering Interface -->
+          <div class="lg:col-span-5 flex flex-col items-center justify-center transition-all duration-300" id="sim-col-customer">
+            <div class="w-full flex items-center justify-between mb-3 px-2">
+              <span class="text-xs font-mono uppercase tracking-mono text-muted flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-accent"></span>
+                GUEST PHONE SCREEN (TABLE 04)
+              </span>
+              <span class="text-[11px] text-emerald-400">✓ No App Needed</span>
+            </div>
+
+            <!-- Phone Shell -->
+            <div class="simulator-device">
+              
+              <!-- Phone Status Header -->
+              <div class="pt-4 px-4 pb-3 bg-[#181920] border-b border-hairline flex items-center justify-between text-brand shrink-0">
+                <div>
+                  <div class="font-display font-bold text-sm tracking-tight text-white flex items-center gap-1.5">
+                    <span>Garix Artisan Bistro</span>
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  </div>
+                  <div class="text-[10px] text-accent font-mono">📍 Table 04 • Welcome!</div>
+                </div>
+                <div class="text-right">
+                  <span class="text-[10px] bg-surface2 px-2 py-0.5 rounded text-muted font-mono" id="phone-clock">12:45 PM</span>
+                </div>
+              </div>
+
+              <!-- Category Pills inside Phone -->
+              <div class="px-3 py-2 bg-[#141519] border-b border-hairline flex gap-1.5 overflow-x-auto custom-scroll shrink-0 text-[10px]">
+                <button onclick="filterSimMenu('all')" class="cat-pill active px-2.5 py-1 rounded-full bg-accent text-black font-semibold shrink-0" id="cat-all">All</button>
+                <button onclick="filterSimMenu('mains')" class="cat-pill px-2.5 py-1 rounded-full bg-surface2 text-muted hover:text-white shrink-0" id="cat-mains">Mains</button>
+                <button onclick="filterSimMenu('coffee')" class="cat-pill px-2.5 py-1 rounded-full bg-surface2 text-muted hover:text-white shrink-0" id="cat-coffee">Coffee</button>
+                <button onclick="filterSimMenu('dessert')" class="cat-pill px-2.5 py-1 rounded-full bg-surface2 text-muted hover:text-white shrink-0" id="cat-dessert">Desserts</button>
+              </div>
+
+              <!-- Menu Items Scroll Area inside Phone -->
+              <div class="flex-1 p-3 space-y-2.5 overflow-y-auto custom-scroll bg-[#0D0E12]" id="phone-menu-items">
+                
+                <!-- Item 1: Truffle Risotto -->
+                <div class="p-2.5 bg-[#181920] border border-hairline rounded-xl transition-all hover:border-hairlineLight" id="menu-card-1">
+                  <div class="flex gap-2.5 items-center mb-1.5">
+                    <img src="https://images.unsplash.com/photo-1633964913295-ceb43826e7c9?auto=format&fit=crop&w=160&q=80" alt="Truffle Risotto" class="w-12 h-12 rounded-lg object-cover border border-white/10 shrink-0" />
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="Vegetarian"></span>
+                        <span class="font-display font-semibold text-xs text-white truncate" id="item-title-1">Truffle Wild Risotto</span>
+                      </div>
+                      <p class="text-[9px] text-muted leading-tight truncate mt-0.5">Arborio rice, porcini, parmesan</p>
+                      <div class="font-mono text-xs font-bold text-accent mt-0.5" id="item-price-1">₹420</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center justify-between pt-1.5 border-t border-white/5">
+                    <span class="text-[9px] text-muted">⭐ Bestseller</span>
+                    <button onclick="addToSimCart(1, 'Truffle Wild Mushroom Risotto', 420)" class="px-2.5 py-1 bg-accent/15 hover:bg-accent text-accent hover:text-black font-semibold text-[10px] rounded-lg transition-all" id="btn-add-1">
+                      + Add
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Item 2: Woodfire Pizza -->
+                <div class="p-2.5 bg-[#181920] border border-hairline rounded-xl transition-all hover:border-hairlineLight" id="menu-card-2">
+                  <div class="flex gap-2.5 items-center mb-1.5">
+                    <img src="https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=160&q=80" alt="Woodfire Pizza" class="w-12 h-12 rounded-lg object-cover border border-white/10 shrink-0" />
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-red-400 shrink-0" title="Non-Veg"></span>
+                        <span class="font-display font-semibold text-xs text-white truncate" id="item-title-2">Smoked Chicken Pizza</span>
+                      </div>
+                      <p class="text-[9px] text-muted leading-tight truncate mt-0.5">San Marzano sauce, mozzarella</p>
+                      <div class="font-mono text-xs font-bold text-accent mt-0.5" id="item-price-2">₹540</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center justify-between pt-1.5 border-t border-white/5">
+                    <span class="text-[9px] text-muted">🔥 Chef's Special</span>
+                    <button onclick="addToSimCart(2, 'Smoked Chicken Woodfire Pizza', 540)" class="px-2.5 py-1 bg-accent/15 hover:bg-accent text-accent hover:text-black font-semibold text-[10px] rounded-lg transition-all" id="btn-add-2">
+                      + Add
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Item 3: Flat White Coffee -->
+                <div class="p-2.5 bg-[#181920] border border-hairline rounded-xl transition-all hover:border-hairlineLight" id="menu-card-3">
+                  <div class="flex gap-2.5 items-center mb-1.5">
+                    <img src="https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=160&q=80" alt="Flat White Coffee" class="w-12 h-12 rounded-lg object-cover border border-white/10 shrink-0" />
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="Vegetarian"></span>
+                        <span class="font-display font-semibold text-xs text-white truncate" id="item-title-3">Double Shot Flat White</span>
+                      </div>
+                      <p class="text-[9px] text-muted leading-tight truncate mt-0.5">Ethiopian single origin, oat milk</p>
+                      <div class="font-mono text-xs font-bold text-accent mt-0.5" id="item-price-3">₹210</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center justify-between pt-1.5 border-t border-white/5">
+                    <span class="text-[9px] text-muted">☕ Artisan Roast</span>
+                    <button onclick="addToSimCart(3, 'Double Shot Flat White', 210)" class="px-2.5 py-1 bg-accent/15 hover:bg-accent text-accent hover:text-black font-semibold text-[10px] rounded-lg transition-all" id="btn-add-3">
+                      + Add
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Item 4: Tiramisu -->
+                <div class="p-2.5 bg-[#181920] border border-hairline rounded-xl transition-all hover:border-hairlineLight" id="menu-card-4">
+                  <div class="flex gap-2.5 items-center mb-1.5">
+                    <img src="https://images.unsplash.com/photo-1571877227200-a0d98ea607e9?auto=format&fit=crop&w=160&q=80" alt="Tiramisu" class="w-12 h-12 rounded-lg object-cover border border-white/10 shrink-0" />
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="Vegetarian"></span>
+                        <span class="font-display font-semibold text-xs text-white truncate" id="item-title-4">Classic Cocoa Tiramisu</span>
+                      </div>
+                      <p class="text-[9px] text-muted leading-tight truncate mt-0.5">Mascarpone, espresso soak</p>
+                      <div class="font-mono text-xs font-bold text-accent mt-0.5" id="item-price-4">₹280</div>
+                    </div>
+                  </div>
+                  <div class="flex items-center justify-between pt-1.5 border-t border-white/5">
+                    <span class="text-[9px] text-muted">🍰 Homemade</span>
+                    <button onclick="addToSimCart(4, 'Classic Cocoa Tiramisu', 280)" class="px-2.5 py-1 bg-accent/15 hover:bg-accent text-accent hover:text-black font-semibold text-[10px] rounded-lg transition-all" id="btn-add-4">
+                      + Add
+                    </button>
+                  </div>
+                </div>
+
+              </div>
+
+              <!-- Phone Bottom Action Sheet (Cart / Order Status) -->
+              <div class="bg-[#181920] border-t border-hairline p-3 shrink-0" id="phone-bottom-sheet">
+                <div id="phone-cart-summary" class="flex items-center justify-between text-xs mb-2">
+                  <span class="text-muted text-[11px]" id="phone-cart-items-count">0 items selected</span>
+                  <span class="font-mono font-bold text-white" id="phone-cart-total-price">₹0</span>
+                </div>
+                
+                <!-- Special instructions input inside simulator -->
+                <input type="text" id="sim-order-notes" placeholder="Special note (e.g. Extra crispy, less ice)..." class="w-full text-[10px] bg-[#101115] border border-hairline rounded-lg px-2.5 py-1.5 mb-2 text-white placeholder-mutedDark focus:border-accent outline-none" />
+
+                <button onclick="submitSimOrder()" class="w-full py-2.5 bg-accent hover:bg-accentHover text-black font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition-all disabled:opacity-40 disabled:cursor-not-allowed" id="sim-submit-btn" disabled>
+                  <span>Send Order to Kitchen</span>
+                  <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+                </button>
+
+                <!-- Order Live Tracking Pill (Shown after ordering) -->
+                <div id="phone-order-tracker" class="hidden mt-2 p-2 bg-surface2 border border-accent/40 rounded-xl text-[10px]">
+                  <div class="flex items-center justify-between font-mono mb-1">
+                    <span class="text-accent font-bold" id="tracker-order-id">Order #104</span>
+                    <span class="text-emerald-400 font-bold" id="tracker-status-label">PREPARING</span>
+                  </div>
+                  <div class="w-full bg-[#101115] h-1.5 rounded-full overflow-hidden">
+                    <div class="bg-accent h-full transition-all duration-500" id="tracker-progress-bar" style="width: 50%"></div>
+                  </div>
+                </div>
+              </div>
+
+            </div>
+          </div>
+
+          <!-- RIGHT / KDS & ADMIN: Live POS Tickets + Admin Control -->
+          <div class="lg:col-span-7 space-y-6" id="sim-col-right">
+            
+            <!-- KITCHEN DISPLAY SCREEN VIEW -->
+            <div class="pos-screen p-5" id="sim-kds-wrapper">
+              <div class="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b border-hairline">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-3 h-3 rounded-full bg-emerald-400 pulse-live"></div>
+                  <div>
+                    <h3 class="font-display font-bold text-sm tracking-tight text-white">Live Kitchen Display (Runs on Any Tablet/Screen)</h3>
+                    <p class="text-[11px] text-muted">Instant chime & visual tickets whenever guests order</p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="badge-pill badge-emerald text-[10px]">Chef Station: Active</span>
+                </div>
+              </div>
+
+              <!-- Ticket Board Container -->
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5" id="kds-ticket-board">
+                
+                <!-- Active Demo Ticket 1 -->
+                <div class="bg-[#101115] border border-hairline rounded-xl p-3.5 relative overflow-hidden" id="kds-ticket-101">
+                  <div class="flex items-center justify-between border-b border-white/5 pb-2 mb-2">
+                    <div>
+                      <span class="font-mono font-bold text-xs text-brand">Order #101</span>
+                      <span class="text-[10px] bg-accent/20 text-accent font-bold px-1.5 py-0.5 rounded ml-2">Table 02</span>
+                    </div>
+                    <span class="text-[10px] font-mono text-muted">04:12 ago</span>
+                  </div>
+                  <div class="space-y-1 text-xs text-muted mb-3 font-mono">
+                    <div class="flex justify-between text-white"><span>1x Sourdough Bruschetta</span><span>✓</span></div>
+                    <div class="flex justify-between text-white"><span>2x Espresso Macchiato</span><span>✓</span></div>
+                  </div>
+                  <div class="flex gap-2">
+                    <button onclick="advanceKdsStatus(101)" class="w-full py-1.5 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white rounded-lg text-[10px] font-bold transition-all" id="kds-btn-101">
+                      Mark as Ready (Serve)
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Active Demo Ticket 2 -->
+                <div class="bg-[#101115] border border-hairline rounded-xl p-3.5 relative overflow-hidden" id="kds-ticket-102">
+                  <div class="flex items-center justify-between border-b border-white/5 pb-2 mb-2">
+                    <div>
+                      <span class="font-mono font-bold text-xs text-brand">Order #102</span>
+                      <span class="text-[10px] bg-surface2 text-muted font-bold px-1.5 py-0.5 rounded ml-2">Table 08</span>
+                    </div>
+                    <span class="text-[10px] font-mono text-muted">01:45 ago</span>
+                  </div>
+                  <div class="space-y-1 text-xs text-muted mb-3 font-mono">
+                    <div class="flex justify-between text-white"><span>1x Smoked Chicken Pizza</span><span>...</span></div>
+                    <div class="text-[10px] text-accent">Note: Extra crispy crust</div>
+                  </div>
+                  <div class="flex gap-2">
+                    <button onclick="advanceKdsStatus(102)" class="w-full py-1.5 bg-accent/20 hover:bg-accent text-accent hover:text-black rounded-lg text-[10px] font-bold transition-all" id="kds-btn-102">
+                      Start Preparing
+                    </button>
+                  </div>
+                </div>
+
+              </div>
+
+              <!-- Tip on KDS -->
+              <div class="mt-4 pt-3 border-t border-hairline flex items-center justify-between text-[11px] text-muted">
+                <span>💡 <em>When you place an order on the phone on the left, a new live ticket will instantly appear here!</em></span>
+              </div>
+            </div>
+
+            <!-- ADMIN CONSOLE PREVIEW / QUICK INVENTORY TOGGLE -->
+            <div class="pos-screen p-5 bg-surface" id="sim-admin-wrapper">
+              <div class="flex items-center justify-between pb-3 mb-3 border-b border-hairline">
+                <div class="flex items-center gap-2">
+                  <span class="w-2 h-2 rounded-full bg-accent"></span>
+                  <h4 class="font-display font-semibold text-xs text-brand">Owner Quick Control: Instant "Sold-Out" Manager</h4>
+                </div>
+                <span class="text-[10px] text-emerald-400 font-medium">Updates All Tables in Real Time</span>
+              </div>
+
+              <div class="grid sm:grid-cols-2 gap-3 text-xs">
+                <!-- Toggle 1: Risotto Out of Stock -->
+                <div class="flex items-center justify-between p-2.5 bg-[#101115] rounded-xl border border-hairline">
+                  <div>
+                    <div class="font-medium text-white text-[11px]">Truffle Risotto</div>
+                    <div class="text-[10px] text-muted">Menu Price: ₹420</div>
+                  </div>
+                  <button onclick="toggleItemStock(1)" class="px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 transition-colors" id="stock-toggle-1">
+                    IN STOCK
+                  </button>
+                </div>
+
+                <!-- Toggle 2: Pizza Out of Stock -->
+                <div class="flex items-center justify-between p-2.5 bg-[#101115] rounded-xl border border-hairline">
+                  <div>
+                    <div class="font-medium text-white text-[11px]">Smoked Chicken Pizza</div>
+                    <div class="text-[10px] text-muted">Menu Price: ₹540</div>
+                  </div>
+                  <button onclick="toggleItemStock(2)" class="px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 transition-colors" id="stock-toggle-2">
+                    IN STOCK
+                  </button>
+                </div>
+              </div>
+              <p class="text-[10px] text-muted mt-2">
+                Clicking "IN STOCK" will instantly mark the dish sold-out on every customer's phone so waitstaff don't have to apologize for out-of-stock items later.
+              </p>
+            </div>
+
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==================== TURNKEY ONBOARDING STEPS ==================== -->
+  <section id="onboarding" class="py-24 sm:py-32 relative bg-bgElevated/40 border-y border-hairline">
+    <div class="max-w-7xl mx-auto px-6">
+      
+      <div class="text-center max-w-3xl mx-auto mb-16">
+        <div class="badge-pill badge-neutral mb-4 fade-up">ZERO HASSLE DEPLOYMENT</div>
+        <h2 class="font-display font-bold text-3xl sm:text-5xl tracking-display mb-4 fade-up">
+          Live in Your Restaurant in <br />
+          <span class="font-serif italic text-accent font-normal">Just 48 Hours</span>
+        </h2>
+        <p class="text-muted text-base sm:text-lg leading-relaxed fade-up">
+          We handle 100% of the heavy lifting. You don't need any technical skills or IT staff.
+        </p>
+      </div>
+
+      <div class="grid sm:grid-cols-3 gap-8 max-w-5xl mx-auto">
+        
+        <!-- Step 1 Card -->
+        <div class="bg-surface border border-hairline rounded-3xl overflow-hidden relative fade-up flex flex-col justify-between group hover:border-hairlineLight transition-all">
+          <div class="h-44 overflow-hidden relative">
+            <img src="https://images.unsplash.com/photo-1543007630-9710e4a00a20?auto=format&fit=crop&w=600&q=80" alt="Restaurant Menu Digitization" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+            <div class="absolute inset-0 bg-gradient-to-t from-surface via-surface/30 to-transparent"></div>
+            <div class="absolute top-4 left-4 w-9 h-9 rounded-full bg-accent text-black font-display font-bold text-sm flex items-center justify-center shadow-lg">
+              1
+            </div>
+          </div>
+          <div class="p-6 pt-2 text-center">
+            <h3 class="font-display font-bold text-lg text-white mb-2">Send Us Your Menu</h3>
+            <p class="text-muted text-xs sm:text-sm leading-relaxed">
+              Snap a photo of your printed menu or send a PDF. Our team digitizes your items, categories, prices, and high-res photos.
+            </p>
+          </div>
+        </div>
+
+        <!-- Step 2 Card -->
+        <div class="bg-surface border border-hairline rounded-3xl overflow-hidden relative fade-up flex flex-col justify-between group hover:border-hairlineLight transition-all">
+          <div class="h-44 overflow-hidden relative">
+            <img src="https://images.unsplash.com/photo-1559925393-8be0ec4767c8?auto=format&fit=crop&w=600&q=80" alt="QR Code on Cafe Dining Table" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+            <div class="absolute inset-0 bg-gradient-to-t from-surface via-surface/30 to-transparent"></div>
+            <div class="absolute top-4 left-4 w-9 h-9 rounded-full bg-accent text-black font-display font-bold text-sm flex items-center justify-center shadow-lg">
+              2
+            </div>
+          </div>
+          <div class="p-6 pt-2 text-center">
+            <h3 class="font-display font-bold text-lg text-white mb-2">We Provide QR Stands</h3>
+            <p class="text-muted text-xs sm:text-sm leading-relaxed">
+              We deliver durable, acrylic table QR stands or wooden blocks tailored to your table count, ready to place on each table.
+            </p>
+          </div>
+        </div>
+
+        <!-- Step 3 Card -->
+        <div class="bg-surface border border-hairline rounded-3xl overflow-hidden relative fade-up flex flex-col justify-between group hover:border-hairlineLight transition-all">
+          <div class="h-44 overflow-hidden relative">
+            <img src="https://images.unsplash.com/photo-1556910103-1c02745aae4d?auto=format&fit=crop&w=600&q=80" alt="Kitchen Display System in action" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+            <div class="absolute inset-0 bg-gradient-to-t from-surface via-surface/30 to-transparent"></div>
+            <div class="absolute top-4 left-4 w-9 h-9 rounded-full bg-accent text-black font-display font-bold text-sm flex items-center justify-center shadow-lg">
+              3
+            </div>
+          </div>
+          <div class="p-6 pt-2 text-center">
+            <h3 class="font-display font-bold text-lg text-white mb-2">Plug & Play in Kitchen</h3>
+            <p class="text-muted text-xs sm:text-sm leading-relaxed">
+              Open the Kitchen Screen URL on any existing tablet. We do a 15-minute staff walkthrough and your dining room is live!
+            </p>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==================== INTERACTIVE ROI & REVENUE CALCULATOR ==================== -->
+  <section id="calculator" class="py-24 sm:py-32 relative">
+    <div class="glow-divider w-full"></div>
+    <div class="max-w-7xl mx-auto px-6 pt-24">
+      
+      <div class="text-center max-w-3xl mx-auto mb-16">
+        <div class="badge-pill badge-accent mb-4 fade-up">PROFIT & ROI CALCULATOR</div>
+        <h2 class="font-display font-bold text-3xl sm:text-5xl tracking-display mb-4 fade-up">
+          Calculate Your Cafe's <br />
+          <span class="font-serif italic text-accent font-normal">Monthly Revenue Uplift</span>
+        </h2>
+        <p class="text-muted text-base sm:text-lg leading-relaxed fade-up">
+          Slide the controls below to match your venue's size and see your projected savings, faster turnover revenue, and payback timeline.
+        </p>
+      </div>
+
+      <!-- Calculator Box -->
+      <div class="bg-surface border border-hairline rounded-3xl p-8 sm:p-12 max-w-5xl mx-auto shadow-2xl fade-up">
+        <div class="grid lg:grid-cols-12 gap-12 items-center">
+          
+          <!-- Sliders Side (lg:col-span-7) -->
+          <div class="lg:col-span-7 space-y-8">
+            
+            <!-- Slider 1: Table Count -->
+            <div>
+              <div class="flex justify-between items-center mb-3">
+                <label class="font-display font-semibold text-sm text-white">Number of Dining Tables</label>
+                <span class="font-mono text-base font-bold text-accent" id="calc-val-tables">25 Tables</span>
+              </div>
+              <input type="range" min="5" max="80" step="1" value="25" id="slider-tables" oninput="updateRoiCalc()" />
+              <div class="flex justify-between text-[10px] text-muted mt-1 font-mono">
+                <span>5 Tables</span>
+                <span>40 Tables</span>
+                <span>80 Tables</span>
+              </div>
+            </div>
+
+            <!-- Slider 2: Average Bill Spend -->
+            <div>
+              <div class="flex justify-between items-center mb-3">
+                <label class="font-display font-semibold text-sm text-white">Average Bill Amount per Table (₹)</label>
+                <span class="font-mono text-base font-bold text-accent" id="calc-val-spend">₹650</span>
+              </div>
+              <input type="range" min="150" max="2500" step="50" value="650" id="slider-spend" oninput="updateRoiCalc()" />
+              <div class="flex justify-between text-[10px] text-muted mt-1 font-mono">
+                <span>₹150</span>
+                <span>₹1,200</span>
+                <span>₹2,500</span>
+              </div>
+            </div>
+
+            <!-- Slider 3: Daily Table Turnover -->
+            <div>
+              <div class="flex justify-between items-center mb-3">
+                <label class="font-display font-semibold text-sm text-white">Daily Turns per Table</label>
+                <span class="font-mono text-base font-bold text-accent" id="calc-val-turns">4 Turns/day</span>
+              </div>
+              <input type="range" min="1" max="10" step="1" value="4" id="slider-turns" oninput="updateRoiCalc()" />
+              <div class="flex justify-between text-[10px] text-muted mt-1 font-mono">
+                <span>1 turn</span>
+                <span>5 turns</span>
+                <span>10 turns</span>
+              </div>
+            </div>
+
+            <div class="p-4 bg-[#121318] rounded-xl border border-hairline text-xs text-muted flex items-center gap-3">
+              <span class="text-accent text-lg">💡</span>
+              <span>Based on an average 3.5-minute reduction in order placement and billing turnaround time per seated guest.</span>
+            </div>
+
+          </div>
+
+          <!-- Calculated Results Side (lg:col-span-5) -->
+          <div class="lg:col-span-5 bg-[#121318] border border-accent/30 rounded-2xl p-6 sm:p-8 space-y-6 relative overflow-hidden">
+            <div class="absolute -right-10 -bottom-10 w-40 h-40 bg-accent/10 rounded-full blur-3xl pointer-events-none"></div>
+
+            <div class="border-b border-hairline pb-4">
+              <div class="text-[11px] font-mono text-muted uppercase tracking-mono mb-1">PROJECTED MONTHLY REVENUE UPLIFT</div>
+              <div class="font-display font-bold text-3xl sm:text-4xl text-accent" id="calc-res-monthly-rev">
+                +₹58,500<span class="text-xs text-muted font-normal">/mo</span>
+              </div>
+              <div class="text-[11px] text-emerald-400 mt-1">From +12% faster table turnover velocity</div>
+            </div>
+
+            <div class="space-y-4 text-xs font-mono">
+              <div class="flex justify-between items-center">
+                <span class="text-muted">Annual Print Costs Saved:</span>
+                <span class="text-white font-bold" id="calc-res-print-savings">₹18,000/yr</span>
+              </div>
+              <div class="flex justify-between items-center">
+                <span class="text-muted">Staff Hours Saved/mo:</span>
+                <span class="text-white font-bold" id="calc-res-hours-saved">75 Hours</span>
+              </div>
+              <div class="flex justify-between items-center">
+                <span class="text-muted">Order Accuracy:</span>
+                <span class="text-emerald-400 font-bold">~99% (Zero Chit Errors)</span>
+              </div>
+              <div class="flex justify-between items-center">
+                <span class="text-muted">System Payback Velocity:</span>
+                <span class="text-accent font-bold" id="calc-res-payback">&lt; 18 Days</span>
+              </div>
+            </div>
+
+            <a href="#contact" class="btn-primary w-full text-center block text-xs">
+              Lock In These Numbers for Your Cafe →
+            </a>
+
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==================== SYSTEM COMPARISON MATRIX ==================== -->
+  <section id="comparison" class="py-24 sm:py-32 relative bg-bgElevated/50 border-y border-hairline">
+    <div class="max-w-7xl mx-auto px-6">
+      
+      <div class="text-center max-w-3xl mx-auto mb-16">
+        <div class="badge-pill badge-neutral mb-4 fade-up">UNBIASED BENCHMARK</div>
+        <h2 class="font-display font-bold text-3xl sm:text-5xl tracking-display mb-4 fade-up">
+          Why Restaurants Choose <br />
+          <span class="font-serif italic text-accent font-normal">Garix QR Menu System</span>
+        </h2>
+        <p class="text-muted text-base sm:text-lg leading-relaxed fade-up">
+          See how an owned, real-time ordering system outperforms physical paper menus, messy PDF QR codes, and 3rd-party aggregators.
+        </p>
+      </div>
+
+      <!-- Comparison Table Container -->
+      <div class="overflow-x-auto custom-scroll fade-up">
+        <table class="w-full min-w-[700px] border-collapse text-left text-xs sm:text-sm">
+          <thead>
+            <tr class="border-b border-hairline text-muted font-mono">
+              <th class="py-4 px-4 font-semibold">Factor</th>
+              <th class="py-4 px-4 font-semibold text-center">Paper Menus</th>
+              <th class="py-4 px-4 font-semibold text-center">Static PDF QR</th>
+              <th class="py-4 px-4 font-semibold text-center">Aggregator Dine-In</th>
+              <th class="py-4 px-4 font-semibold text-center text-accent bg-accent/5 rounded-t-xl">Garix QR Menu</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-hairline">
+            
+            <tr class="hover:bg-surface/50 transition-colors">
+              <td class="py-4 px-4 font-medium text-white">Ordering Wait Time</td>
+              <td class="py-4 px-4 text-center text-muted">8-12 min delay</td>
+              <td class="py-4 px-4 text-center text-muted">Must call server</td>
+              <td class="py-4 px-4 text-center text-muted">App login required</td>
+              <td class="py-4 px-4 text-center font-bold text-emerald-400 bg-accent/5">&lt; 10 seconds</td>
+            </tr>
+
+            <tr class="hover:bg-surface/50 transition-colors">
+              <td class="py-4 px-4 font-medium text-white">Price & Menu Updates</td>
+              <td class="py-4 px-4 text-center text-red-400">❌ Costly reprints</td>
+              <td class="py-4 px-4 text-center text-yellow-400">⚠️ Manual PDF design</td>
+              <td class="py-4 px-4 text-center text-yellow-400">⚠️ Aggregator approval lag</td>
+              <td class="py-4 px-4 text-center font-bold text-emerald-400 bg-accent/5">✓ Instant (5 Seconds)</td>
+            </tr>
+
+            <tr class="hover:bg-surface/50 transition-colors">
+              <td class="py-4 px-4 font-medium text-white">Direct Kitchen Screen</td>
+              <td class="py-4 px-4 text-center text-red-400">❌ Paper chits only</td>
+              <td class="py-4 px-4 text-center text-red-400">❌ None</td>
+              <td class="py-4 px-4 text-center text-yellow-400">⚠️ Extra aggregator tab</td>
+              <td class="py-4 px-4 text-center font-bold text-emerald-400 bg-accent/5">✓ Instant Live Feed</td>
+            </tr>
+
+            <tr class="hover:bg-surface/50 transition-colors">
+              <td class="py-4 px-4 font-medium text-white">Platform Commission</td>
+              <td class="py-4 px-4 text-center text-muted">0%</td>
+              <td class="py-4 px-4 text-center text-muted">0%</td>
+              <td class="py-4 px-4 text-center text-red-400 font-bold">18% – 28% cut</td>
+              <td class="py-4 px-4 text-center font-bold text-accent bg-accent/5">0% (You keep 100%)</td>
+            </tr>
+
+            <tr class="hover:bg-surface/50 transition-colors">
+              <td class="py-4 px-4 font-medium text-white">Guest App Download</td>
+              <td class="py-4 px-4 text-center text-emerald-400">None</td>
+              <td class="py-4 px-4 text-center text-emerald-400">None</td>
+              <td class="py-4 px-4 text-center text-red-400">Forces app install</td>
+              <td class="py-4 px-4 text-center font-bold text-emerald-400 bg-accent/5">✓ Instant Camera Scan</td>
+            </tr>
+
+            <tr class="hover:bg-surface/50 transition-colors">
+              <td class="py-4 px-4 font-medium text-white">Brand Ownership & Data</td>
+              <td class="py-4 px-4 text-center text-muted">Limited</td>
+              <td class="py-4 px-4 text-center text-muted">Static PDF</td>
+              <td class="py-4 px-4 text-center text-red-400">Aggregator owns data</td>
+              <td class="py-4 px-4 text-center font-bold text-emerald-400 bg-accent/5">✓ 100% Owned by You</td>
+            </tr>
+
+          </tbody>
+        </table>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==================== PITCH DECK PRESENTATION SLIDER ==================== -->
+  <section id="deck" class="py-24 sm:py-32 relative">
+    <div class="glow-divider w-full"></div>
+    <div class="max-w-6xl mx-auto px-6 pt-24">
+      
+      <div class="text-center max-w-3xl mx-auto mb-14">
+        <div class="badge-pill badge-accent mb-4 fade-up">PRESENTATION DECK</div>
+        <h2 class="font-display font-bold text-3xl sm:text-5xl tracking-display mb-4 fade-up">
+          Complete <span class="font-serif italic text-accent font-normal">Client Presentation Deck</span>
+        </h2>
+        <p class="text-muted text-base sm:text-lg leading-relaxed fade-up">
+          Walk through this during stakeholder discussions or team meetings. Navigate via keyboard arrows (<kbd class="bg-surface2 px-1.5 py-0.5 rounded text-white text-xs">←</kbd> / <kbd class="bg-surface2 px-1.5 py-0.5 rounded text-white text-xs">→</kbd>) or swipe.
+        </p>
+      </div>
+
+      <!-- Presentation Deck Carousel Container -->
+      <div class="relative overflow-hidden rounded-3xl border border-hairline bg-surface shadow-2xl fade-up" id="deck-container">
+        <div class="flex transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]" id="deck-track">
+
+          <!-- Slide 1: Title -->
+          <div class="slide-card min-w-full p-8 sm:p-16 flex flex-col items-center justify-center text-center min-h-[500px]">
+            <div class="badge-pill badge-accent mb-6">Garix Solution Deck</div>
+            <h3 class="font-display font-bold text-3xl sm:text-5xl tracking-display mb-4">
+              QR Menu System
+            </h3>
+            <p class="text-muted text-lg max-w-md">
+              The modern ordering platform built to maximize table speed and dining room profit.
+            </p>
+            <div class="glow-divider w-48 mt-8"></div>
+          </div>
+
+          <!-- Slide 2: The Problem -->
+          <div class="slide-card min-w-full p-8 sm:p-16 flex flex-col justify-center min-h-[500px]">
+            <div class="eyebrow text-accent mb-4 font-mono text-xs uppercase tracking-mono">Slide 02 • Daily Friction</div>
+            <h3 class="font-display font-bold text-2xl sm:text-4xl tracking-display mb-8">The Dining Room Bottleneck</h3>
+            <div class="grid sm:grid-cols-2 gap-6">
+              <div class="bg-[#141519] rounded-2xl p-6 border border-hairline">
+                <div class="text-2xl mb-3">⏱️</div>
+                <h4 class="font-semibold text-white mb-2">Slow Ordering Turnaround</h4>
+                <p class="text-muted text-sm">Guests wait 8–14 minutes during peak hours just to get a waiter's attention.</p>
+              </div>
+              <div class="bg-[#141519] rounded-2xl p-6 border border-hairline">
+                <div class="text-2xl mb-3">📄</div>
+                <h4 class="font-semibold text-white mb-2">Endless Printing Expenses</h4>
+                <p class="text-muted text-sm">₹15,000–₹35,000 wasted annually on re-printing worn or updated menus.</p>
+              </div>
+              <div class="bg-[#141519] rounded-2xl p-6 border border-hairline">
+                <div class="text-2xl mb-3">❌</div>
+                <h4 class="font-semibold text-white mb-2">Wrong Food Prepared</h4>
+                <p class="text-muted text-sm">1 in 9 orders suffer from messy handwritten chits or missed dietary notes.</p>
+              </div>
+              <div class="bg-[#141519] rounded-2xl p-6 border border-hairline">
+                <div class="text-2xl mb-3">👥</div>
+                <h4 class="font-semibold text-white mb-2">Staff Overwhelm</h4>
+                <p class="text-muted text-sm">Waiters spend 70% of their shift running paper chits rather than serving guests.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slide 3: The Solution -->
+          <div class="slide-card min-w-full p-8 sm:p-16 flex flex-col justify-center min-h-[500px]">
+            <div class="eyebrow text-accent mb-4 font-mono text-xs uppercase tracking-mono">Slide 03 • The Solution</div>
+            <h3 class="font-display font-bold text-2xl sm:text-4xl tracking-display mb-4">A Streamlined 4-Step Flow</h3>
+            <p class="text-muted text-base sm:text-lg mb-10 max-w-xl">
+              Turn every dining table into an instant, self-ordering station connected directly to your kitchen.
+            </p>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div class="text-center p-5 bg-[#141519] rounded-2xl border border-hairline">
+                <div class="text-3xl mb-2">📷</div>
+                <div class="text-sm font-bold text-white">1. Scan Table QR</div>
+              </div>
+              <div class="text-center p-5 bg-[#141519] rounded-2xl border border-hairline">
+                <div class="text-3xl mb-2">🛒</div>
+                <div class="text-sm font-bold text-white">2. Browse & Order</div>
+              </div>
+              <div class="text-center p-5 bg-[#141519] rounded-2xl border border-hairline">
+                <div class="text-3xl mb-2">⚡</div>
+                <div class="text-sm font-bold text-white">3. Kitchen Gets Ping</div>
+              </div>
+              <div class="text-center p-5 bg-[#141519] rounded-2xl border border-hairline">
+                <div class="text-3xl mb-2">💳</div>
+                <div class="text-sm font-bold text-white">4. Fast Pay & Settle</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slide 4: Designed for Daily Operations (Business Value) -->
+          <div class="slide-card min-w-full p-8 sm:p-16 flex flex-col justify-center min-h-[500px]">
+            <div class="eyebrow text-accent mb-4 font-mono text-xs uppercase tracking-mono">Slide 04 • Operational Simplicity</div>
+            <h3 class="font-display font-bold text-2xl sm:text-4xl tracking-display mb-8">Effortless for Your Entire Team</h3>
+            <div class="grid sm:grid-cols-2 gap-6">
+              <div class="p-5 bg-[#141519] rounded-2xl border border-hairline">
+                <h4 class="font-bold text-white mb-1">Zero Learning Curve</h4>
+                <p class="text-muted text-sm">Staff understand the kitchen screen in under 5 minutes. No complex POS training needed.</p>
+              </div>
+              <div class="p-5 bg-[#141519] rounded-2xl border border-hairline">
+                <h4 class="font-bold text-white mb-1">Runs on Any Hardware</h4>
+                <p class="text-muted text-sm">Use existing Android tablets, iPads, or PCs. No costly proprietary hardware required.</p>
+              </div>
+              <div class="p-5 bg-[#141519] rounded-2xl border border-hairline">
+                <h4 class="font-bold text-white mb-1">Instant Turnkey Setup</h4>
+                <p class="text-muted text-sm">Garix configures your menu, tests table flows, and delivers physical QR stands in 48 hours.</p>
+              </div>
+              <div class="p-5 bg-[#141519] rounded-2xl border border-hairline">
+                <h4 class="font-bold text-white mb-1">100% Data & Margin Ownership</h4>
+                <p class="text-muted text-sm">You keep 100% of your earnings with 0% platform commission cuts.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slide 5: Market Opportunity -->
+          <div class="slide-card min-w-full p-8 sm:p-16 flex flex-col justify-center min-h-[500px]">
+            <div class="eyebrow text-accent mb-4 font-mono text-xs uppercase tracking-mono">Slide 05 • Market Adoption</div>
+            <h3 class="font-display font-bold text-2xl sm:text-4xl tracking-display mb-8">Modern Diner Preferences</h3>
+            <div class="grid sm:grid-cols-3 gap-6">
+              <div class="bg-[#141519] rounded-2xl p-6 border border-hairline text-center">
+                <div class="font-display font-bold text-3xl text-accent mb-1">3M+</div>
+                <div class="text-xs text-muted">F&B Outlets across India</div>
+              </div>
+              <div class="bg-[#141519] rounded-2xl p-6 border border-hairline text-center">
+                <div class="font-display font-bold text-3xl text-brand mb-1">₹5.5L Cr</div>
+                <div class="text-xs text-muted">Food Services Market</div>
+              </div>
+              <div class="bg-[#141519] rounded-2xl p-6 border border-hairline text-center">
+                <div class="font-display font-bold text-3xl text-emerald-400 mb-1">78%</div>
+                <div class="text-xs text-muted">Prefer Digital QR Ordering</div>
+              </div>
+            </div>
+            <p class="text-muted text-xs sm:text-sm mt-8 max-w-xl text-center mx-auto">
+              Younger diners expect fast, contactless digital menus with crisp visuals over sticky paper cards.
+            </p>
+          </div>
+
+          <!-- Slide 6: ROI Summary -->
+          <div class="slide-card min-w-full p-8 sm:p-16 flex flex-col justify-center min-h-[500px]">
+            <div class="eyebrow text-accent mb-4 font-mono text-xs uppercase tracking-mono">Slide 06 • Unit Economics</div>
+            <h3 class="font-display font-bold text-2xl sm:text-4xl tracking-display mb-4">Hard Return on Investment</h3>
+            <p class="text-muted text-sm mb-8">For an average 30-table cafe serving 180 guests/day:</p>
+            <div class="grid sm:grid-cols-2 gap-6">
+              <div class="bg-[#141519] rounded-2xl p-6 border border-hairline">
+                <div class="text-xs text-muted mb-1">Faster Table Turnover Revenue</div>
+                <div class="font-display font-bold text-2xl text-accent">+₹65,000 / month</div>
+              </div>
+              <div class="bg-[#141519] rounded-2xl p-6 border border-hairline">
+                <div class="text-xs text-muted mb-1">Eliminated Menu Printing</div>
+                <div class="font-display font-bold text-2xl text-brand">+₹20,000 / year</div>
+              </div>
+              <div class="bg-[#141519] rounded-2xl p-6 border border-hairline">
+                <div class="text-xs text-muted mb-1">System Payback Velocity</div>
+                <div class="font-display font-bold text-2xl text-emerald-400">Under 25 Days</div>
+              </div>
+              <div class="bg-[#141519] rounded-2xl p-6 border border-hairline">
+                <div class="text-xs text-muted mb-1">Platform Commission</div>
+                <div class="font-display font-bold text-2xl text-brand">0.0% (Zero)</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slide 7: Partnership & Deployment -->
+          <div class="slide-card min-w-full p-8 sm:p-16 flex flex-col justify-center min-h-[500px]">
+            <div class="eyebrow text-accent mb-4 font-mono text-xs uppercase tracking-mono">Slide 07 • Turnkey Partnership</div>
+            <h3 class="font-display font-bold text-2xl sm:text-4xl tracking-display mb-8">Full Ownership. Zero Commissions.</h3>
+            <div class="grid sm:grid-cols-3 gap-5">
+              <div class="bg-[#141519] rounded-2xl p-5 border border-hairline">
+                <div class="text-xs font-mono text-accent uppercase">0% Commission</div>
+                <div class="font-display font-bold text-xl text-white my-1">Keep 100% Margin</div>
+                <div class="text-xs text-muted">No hidden cuts or third-party aggregator commissions on your billing.</div>
+              </div>
+              <div class="bg-[#141519] rounded-2xl p-5 border border-accent/40 relative">
+                <div class="text-xs font-mono text-accent uppercase">48-Hr Launch</div>
+                <div class="font-display font-bold text-xl text-accent my-1">Turnkey Setup</div>
+                <div class="text-xs text-muted">We digitize your menu, deliver custom QR stands, and train your staff.</div>
+              </div>
+              <div class="bg-[#141519] rounded-2xl p-5 border border-hairline">
+                <div class="text-xs font-mono text-accent uppercase">Dedicated Support</div>
+                <div class="font-display font-bold text-xl text-white my-1">Always Online</div>
+                <div class="text-xs text-muted">Direct priority WhatsApp support, free updates, and reliable cloud sync.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Slide 8: Final Call to Action -->
+          <div class="slide-card min-w-full p-8 sm:p-16 flex flex-col items-center justify-center text-center min-h-[500px]">
+            <div class="badge-pill badge-emerald mb-6">Zero Risk Pilot</div>
+            <h3 class="font-display font-bold text-3xl sm:text-5xl tracking-display mb-4">
+              Deploy in Your Restaurant in <span class="font-serif italic text-accent font-normal">48 Hours</span>
+            </h3>
+            <p class="text-muted text-base sm:text-lg max-w-md mb-8">
+              We configure your menu, generate custom QR stands, and train your staff. 2-week risk-free trial.
+            </p>
+            <a href="#contact" class="btn-primary">
+              Book Your Free 15-Min Demo Today →
+            </a>
+          </div>
+
+        </div>
+
+        <!-- Carousel Navigation Controls -->
+        <div class="bg-surface2/90 backdrop-blur-md border-t border-hairline px-6 py-4 flex items-center justify-between">
+          <button onclick="prevSlide()" class="btn-outline !py-1.5 !px-3.5 text-xs" id="prev-btn" disabled>
+            ← Previous
+          </button>
+          <div class="flex gap-2" id="slide-dots"></div>
+          <button onclick="nextSlide()" class="btn-outline !py-1.5 !px-3.5 text-xs" id="next-btn">
+            Next →
+          </button>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==================== FREQUENTLY ASKED QUESTIONS ==================== -->
+  <section class="py-24 sm:py-32 relative">
+    <div class="glow-divider w-full"></div>
+    <div class="max-w-4xl mx-auto px-6 pt-24">
+      
+      <div class="text-center mb-16">
+        <div class="badge-pill badge-neutral mb-4 fade-up">FAQS</div>
+        <h2 class="font-display font-bold text-3xl sm:text-5xl tracking-display mb-4 fade-up">
+          Frequently Asked <span class="font-serif italic text-accent font-normal">Questions</span>
+        </h2>
+      </div>
+
+      <div class="space-y-4 fade-up" id="faq-accordion">
+        
+        <div class="bg-surface border border-hairline rounded-2xl p-6 cursor-pointer" onclick="toggleFaq(this)">
+          <div class="flex items-center justify-between">
+            <h4 class="font-display font-semibold text-base text-white">Do customers need to download any app?</h4>
+            <span class="text-accent text-lg font-mono transform transition-transform duration-200 faq-icon">+</span>
+          </div>
+          <div class="text-muted text-sm mt-3 hidden faq-content leading-relaxed">
+            No! Customers simply open their default iPhone or Android camera, point at the table QR stand, and the menu opens instantly in mobile Safari or Chrome in under 1 second.
+          </div>
+        </div>
+
+        <div class="bg-surface border border-hairline rounded-2xl p-6 cursor-pointer" onclick="toggleFaq(this)">
+          <div class="flex items-center justify-between">
+            <h4 class="font-display font-semibold text-base text-white">What hardware is required in our kitchen?</h4>
+            <span class="text-accent text-lg font-mono transform transition-transform duration-200 faq-icon">+</span>
+          </div>
+          <div class="text-muted text-sm mt-3 hidden faq-content leading-relaxed">
+            The Kitchen Display System runs on any device with a browser — an affordable Android tablet, an iPad, a touch POS monitor, or even a laptop. You do not need to buy proprietary, overpriced hardware.
+          </div>
+        </div>
+
+        <div class="bg-surface border border-hairline rounded-2xl p-6 cursor-pointer" onclick="toggleFaq(this)">
+          <div class="flex items-center justify-between">
+            <h4 class="font-display font-semibold text-base text-white">What happens if our restaurant Wi-Fi drops momentarily?</h4>
+            <span class="text-accent text-lg font-mono transform transition-transform duration-200 faq-icon">+</span>
+          </div>
+          <div class="text-muted text-sm mt-3 hidden faq-content leading-relaxed">
+            The system caches the active menu and cart state automatically. As soon as connectivity returns, orders sync without any lost customer selections.
+          </div>
+        </div>
+
+        <div class="bg-surface border border-hairline rounded-2xl p-6 cursor-pointer" onclick="toggleFaq(this)">
+          <div class="flex items-center justify-between">
+            <h4 class="font-display font-semibold text-base text-white">How quickly can Garix set this up for our venue?</h4>
+            <span class="text-accent text-lg font-mono transform transition-transform duration-200 faq-icon">+</span>
+          </div>
+          <div class="text-muted text-sm mt-3 hidden faq-content leading-relaxed">
+            We guarantee a 48-hour onboarding turnaround. Simply send us your current PDF/printed menu, and our team will digitize your catalog, categorize your dishes, produce your high-res table QR stands, and configure your kitchen display.
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==================== DEMO / CONSULTATION CONTACT FORM ==================== -->
+  <section id="contact" class="py-24 sm:py-32 relative bg-bgElevated/60 border-t border-hairline">
+    <div class="max-w-7xl mx-auto px-6">
+      
+      <div class="grid lg:grid-cols-12 gap-16 items-center">
+        
+        <!-- Left details (lg:col-span-5) -->
+        <div class="lg:col-span-5 space-y-6">
+          <div class="badge-pill badge-accent fade-up">GET STARTED IN 48 HOURS</div>
+          <h2 class="font-display font-bold text-3xl sm:text-5xl tracking-display text-white fade-up">
+            Transform Your Dining Room with <span class="font-serif italic text-accent font-normal">Garix QR Menu</span>
+          </h2>
+          <p class="text-muted text-base leading-relaxed fade-up">
+            Book a 15-minute live demonstration. We'll show you how the system works with your exact menu items and dining layout.
+          </p>
+
+          <div class="space-y-4 text-xs sm:text-sm text-muted pt-4 border-t border-hairline fade-up">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-full bg-accent/10 border border-accent/20 flex items-center justify-center text-accent">✓</div>
+              <span><strong>Free 14-Day Pilot:</strong> Zero commitment, risk-free setup.</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">⚡</div>
+              <span><strong>48-Hour Guarantee:</strong> From menu submission to table QR stands.</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-full bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">🛡️</div>
+              <span><strong>0% Commission:</strong> Keep 100% of your diner revenues.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Form (lg:col-span-7) -->
+        <div class="lg:col-span-7 fade-up">
+          <form id="contact-form" action="https://formspree.io/f/mqpzgepz" method="POST" onsubmit="handleInquirySubmit(event)" class="bg-surface border border-hairline rounded-3xl p-8 sm:p-10 space-y-5 shadow-2xl">
+            <div class="grid sm:grid-cols-2 gap-5">
+              <div>
+                <label class="text-[11px] font-mono uppercase tracking-mono text-muted mb-2 block">Your Full Name *</label>
+                <input type="text" name="name" placeholder="e.g. Vikram Singhania" required class="w-full bg-[#121318] border border-hairline rounded-xl px-4 py-3 text-sm text-white placeholder-mutedDark focus:border-accent outline-none transition-colors" />
+              </div>
+              <div>
+                <label class="text-[11px] font-mono uppercase tracking-mono text-muted mb-2 block">Restaurant / Cafe Name *</label>
+                <input type="text" name="restaurant" placeholder="e.g. The Daily Roast Cafe" required class="w-full bg-[#121318] border border-hairline rounded-xl px-4 py-3 text-sm text-white placeholder-mutedDark focus:border-accent outline-none transition-colors" />
+              </div>
+            </div>
+
+            <div class="grid sm:grid-cols-2 gap-5">
+              <div>
+                <label class="text-[11px] font-mono uppercase tracking-mono text-muted mb-2 block">Phone / WhatsApp Number *</label>
+                <input type="tel" name="phone" placeholder="+91 98765 43210" required class="w-full bg-[#121318] border border-hairline rounded-xl px-4 py-3 text-sm text-white placeholder-mutedDark focus:border-accent outline-none transition-colors" />
+              </div>
+              <div>
+                <label class="text-[11px] font-mono uppercase tracking-mono text-muted mb-2 block">Email Address</label>
+                <input type="email" name="email" placeholder="owner@dailyroast.com" class="w-full bg-[#121318] border border-hairline rounded-xl px-4 py-3 text-sm text-white placeholder-mutedDark focus:border-accent outline-none transition-colors" />
+              </div>
+            </div>
+
+            <div class="grid sm:grid-cols-2 gap-5">
+              <div>
+                <label class="text-[11px] font-mono uppercase tracking-mono text-muted mb-2 block">Approximate Tables Count</label>
+                <input type="number" name="tablesCount" placeholder="e.g. 24" class="w-full bg-[#121318] border border-hairline rounded-xl px-4 py-3 text-sm text-white placeholder-mutedDark focus:border-accent outline-none transition-colors" />
+              </div>
+              <div>
+                <label class="text-[11px] font-mono uppercase tracking-mono text-muted mb-2 block">City / Location</label>
+                <input type="text" name="city" placeholder="e.g. Bangalore / Mumbai" class="w-full bg-[#121318] border border-hairline rounded-xl px-4 py-3 text-sm text-white placeholder-mutedDark focus:border-accent outline-none transition-colors" />
+              </div>
+            </div>
+
+            <div>
+              <label class="text-[11px] font-mono uppercase tracking-mono text-muted mb-2 block">Tell Us About Your Restaurant Needs</label>
+              <textarea name="message" rows="3" placeholder="Do you have multiple outlets? Need integrated POS printers? Special menu requirements?" class="w-full bg-[#121318] border border-hairline rounded-xl px-4 py-3 text-sm text-white placeholder-mutedDark focus:border-accent outline-none transition-colors"></textarea>
+            </div>
+
+            <button type="submit" class="btn-primary w-full py-4 text-sm font-bold" id="submit-form-btn">
+              Submit Demo Request & Reserve 14-Day Pilot →
+            </button>
+            <p class="text-[11px] text-muted text-center" id="form-status-msg">
+              🔒 Privacy Guaranteed. We typically respond on WhatsApp / Phone within 2 business hours.
+            </p>
+          </form>
+        </div>
+
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==================== FOOTER ==================== -->
+  <footer class="py-14 border-t border-hairline bg-[#0E0F12]">
+    <div class="max-w-7xl mx-auto px-6">
+      <div class="flex flex-col md:flex-row items-center justify-between gap-8">
+        
+        <div class="flex items-center gap-3">
+          <span class="font-display font-bold text-xl tracking-display text-white">Garix</span>
+          <span class="w-2 h-2 rounded-full bg-accent"></span>
+          <span class="text-muted text-xs">Hospitality & Dining Technology</span>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-6 text-xs text-muted">
+          <a href="#simulator" class="hover:text-white transition-colors">Live Demo</a>
+          <a href="#operations" class="hover:text-white transition-colors">Business Impact</a>
+          <a href="#onboarding" class="hover:text-white transition-colors">48-Hr Setup</a>
+          <a href="#calculator" class="hover:text-white transition-colors">ROI Calculator</a>
+          <a href="#deck" class="hover:text-white transition-colors">Pitch Deck</a>
+          <a href="#contact" class="hover:text-white transition-colors">Contact</a>
+        </div>
+
+        <div class="text-[11px] text-muted/60 font-mono">
+          &copy; 2026 Garix. All rights reserved.
+        </div>
+
+      </div>
+    </div>
+  </footer>
+
+  <!-- ==================== JAVASCRIPT LOGIC & REACTIVE SIMULATOR ==================== -->
+  <script>
+    // ---- 1. Intersection Observer for Smooth Scroll Fade-In ----
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
+    }, { threshold: 0.08, rootMargin: '0px 0px -40px 0px' });
+    document.querySelectorAll('.fade-up').forEach(el => observer.observe(el));
+
+    // ---- 2. Interactive Simulator State Management ----
+    let simState = {
+      cart: {},
+      orderCounter: 104,
+      totalOrdersPlaced: 2,
+      activeTickets: 2,
+      itemsStock: { 1: true, 2: true, 3: true, 4: true },
+      itemsPrice: { 1: 420, 2: 540, 3: 210, 4: 280 }
+    };
+
+    function filterSimMenu(category) {
+      document.querySelectorAll('.cat-pill').forEach(btn => {
+        btn.classList.remove('active', 'bg-accent', 'text-black', 'font-semibold');
+        btn.classList.add('bg-surface2', 'text-muted');
+      });
+      const targetBtn = document.getElementById('cat-' + category);
+      if (targetBtn) {
+        targetBtn.classList.add('active', 'bg-accent', 'text-black', 'font-semibold');
+        targetBtn.classList.remove('bg-surface2', 'text-muted');
+      }
+
+      // Filter display
+      const cards = {
+        1: ['all', 'mains'],
+        2: ['all', 'mains'],
+        3: ['all', 'coffee'],
+        4: ['all', 'dessert']
+      };
+
+      for (let id = 1; id <= 4; id++) {
+        const card = document.getElementById('menu-card-' + id);
+        if (cards[id].includes(category)) {
+          card.style.display = 'block';
+        } else {
+          card.style.display = 'none';
+        }
+      }
+    }
+
+    function addToSimCart(itemId, itemName, price) {
+      if (!simState.itemsStock[itemId]) return;
+
+      if (!simState.cart[itemId]) {
+        simState.cart[itemId] = { name: itemName, price: simState.itemsPrice[itemId], qty: 1 };
+      } else {
+        simState.cart[itemId].qty++;
+      }
+      renderSimCart();
+    }
+
+    function renderSimCart() {
+      let count = 0;
+      let total = 0;
+      for (const id in simState.cart) {
+        count += simState.cart[id].qty;
+        total += simState.cart[id].qty * simState.cart[id].price;
+      }
+
+      const countEl = document.getElementById('phone-cart-items-count');
+      const totalEl = document.getElementById('phone-cart-total-price');
+      const submitBtn = document.getElementById('sim-submit-btn');
+
+      countEl.textContent = `${count} ${count === 1 ? 'item' : 'items'} selected`;
+      totalEl.textContent = `₹${total}`;
+
+      if (count > 0) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = `Send Order to Kitchen (₹${total}) →`;
+      } else {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Send Order to Kitchen';
+      }
+    }
+
+    function submitSimOrder() {
+      const orderId = simState.orderCounter++;
+      simState.totalOrdersPlaced++;
+      simState.activeTickets++;
+
+      const notes = document.getElementById('sim-order-notes').value || 'Standard prep';
+      
+      // Update simulator top telemetry
+      document.getElementById('sim-total-orders-count').textContent = simState.totalOrdersPlaced;
+      document.getElementById('sim-active-tickets-count').textContent = simState.activeTickets;
+
+      // Show live tracking in Phone
+      const tracker = document.getElementById('phone-order-tracker');
+      const orderIdLabel = document.getElementById('tracker-order-id');
+      const statusLabel = document.getElementById('tracker-status-label');
+      const progressBar = document.getElementById('tracker-progress-bar');
+      
+      orderIdLabel.textContent = `Order #${orderId}`;
+      statusLabel.textContent = 'DISPATCHED TO KITCHEN';
+      statusLabel.className = 'text-accent font-bold';
+      progressBar.style.width = '25%';
+      tracker.classList.remove('hidden');
+
+      // Create new Ticket on KDS board
+      const kdsBoard = document.getElementById('kds-ticket-board');
+      const ticketCard = document.createElement('div');
+      ticketCard.id = `kds-ticket-${orderId}`;
+      ticketCard.className = 'bg-[#12141A] border-2 border-accent rounded-xl p-3.5 relative overflow-hidden transition-all shadow-[0_0_20px_rgba(249,115,22,0.2)] animate-pulse';
+
+      let itemsHtml = '';
+      for (const id in simState.cart) {
+        itemsHtml += `<div class="flex justify-between text-white"><span>${simState.cart[id].qty}x ${simState.cart[id].name}</span><span>...</span></div>`;
+      }
+
+      ticketCard.innerHTML = `
+        <div class="flex items-center justify-between border-b border-white/5 pb-2 mb-2">
+          <div>
+            <span class="font-mono font-bold text-xs text-brand">Order #${orderId}</span>
+            <span class="text-[10px] bg-accent text-black font-bold px-1.5 py-0.5 rounded ml-2">Table 04 (NEW)</span>
+          </div>
+          <span class="text-[10px] font-mono text-accent">Just now</span>
+        </div>
+        <div class="space-y-1 text-xs text-muted mb-2 font-mono">
+          ${itemsHtml}
+          <div class="text-[10px] text-accent mt-1">Note: ${notes}</div>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="advanceKdsStatus(${orderId})" class="w-full py-1.5 bg-accent text-black font-bold rounded-lg text-[10px] transition-all hover:bg-accentHover" id="kds-btn-${orderId}">
+            Accept & Start Preparing
+          </button>
+        </div>
+      `;
+
+      kdsBoard.prepend(ticketCard);
+
+      // Reset Phone Cart
+      simState.cart = {};
+      document.getElementById('sim-order-notes').value = '';
+      renderSimCart();
+
+      // Remove pulse after 2 seconds
+      setTimeout(() => {
+        ticketCard.classList.remove('animate-pulse');
+      }, 2500);
+    }
+
+    function advanceKdsStatus(orderId) {
+      const btn = document.getElementById(`kds-btn-${orderId}`);
+      const ticket = document.getElementById(`kds-ticket-${orderId}`);
+      const statusLabel = document.getElementById('tracker-status-label');
+      const progressBar = document.getElementById('tracker-progress-bar');
+
+      if (!btn) return;
+
+      if (btn.textContent.includes('Accept') || btn.textContent.includes('Start Preparing')) {
+        btn.textContent = 'Mark as Ready (Serve)';
+        btn.className = 'w-full py-1.5 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-white rounded-lg text-[10px] font-bold transition-all';
+        if (orderId >= 104) {
+          statusLabel.textContent = 'PREPARING IN KITCHEN';
+          statusLabel.className = 'text-accent font-bold';
+          progressBar.style.width = '65%';
+        }
+      } else if (btn.textContent.includes('Mark as Ready') || btn.textContent.includes('Serve')) {
+        btn.textContent = 'Order Served & Completed ✓';
+        btn.className = 'w-full py-1.5 bg-surface2 text-muted rounded-lg text-[10px] font-bold cursor-default';
+        ticket.style.opacity = '0.5';
+        simState.activeTickets = Math.max(0, simState.activeTickets - 1);
+        document.getElementById('sim-active-tickets-count').textContent = simState.activeTickets;
+
+        if (orderId >= 104) {
+          statusLabel.textContent = 'READY TO SERVE! 🍽️';
+          statusLabel.className = 'text-emerald-400 font-bold';
+          progressBar.style.width = '100%';
+        }
+      }
+    }
+
+    function toggleItemStock(itemId) {
+      simState.itemsStock[itemId] = !simState.itemsStock[itemId];
+      const isStocked = simState.itemsStock[itemId];
+      const toggleBtn = document.getElementById(`stock-toggle-${itemId}`);
+      const menuBtn = document.getElementById(`btn-add-${itemId}`);
+      const menuCard = document.getElementById(`menu-card-${itemId}`);
+
+      if (isStocked) {
+        toggleBtn.textContent = 'IN STOCK';
+        toggleBtn.className = 'px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 transition-colors';
+        menuBtn.disabled = false;
+        menuBtn.textContent = '+ Add';
+        menuBtn.className = 'px-2.5 py-1 bg-accent/15 hover:bg-accent text-accent hover:text-black font-semibold text-[10px] rounded-lg transition-all';
+        menuCard.style.opacity = '1';
+      } else {
+        toggleBtn.textContent = 'SOLD OUT';
+        toggleBtn.className = 'px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold bg-red-500/20 text-red-400 transition-colors';
+        menuBtn.disabled = true;
+        menuBtn.textContent = 'Sold Out';
+        menuBtn.className = 'px-2.5 py-1 bg-surface2 text-mutedDark font-semibold text-[10px] rounded-lg cursor-not-allowed';
+        menuCard.style.opacity = '0.45';
+      }
+    }
+
+    function switchSimView(view) {
+      document.querySelectorAll('.sim-tab-btn').forEach(btn => btn.classList.remove('active'));
+      const btn = document.getElementById('sim-btn-' + view);
+      if (btn) btn.classList.add('active');
+
+      const colCust = document.getElementById('sim-col-customer');
+      const colRight = document.getElementById('sim-col-right');
+      const kdsWrapper = document.getElementById('sim-kds-wrapper');
+      const adminWrapper = document.getElementById('sim-admin-wrapper');
+
+      if (view === 'split') {
+        colCust.classList.remove('hidden', 'lg:col-span-12');
+        colCust.classList.add('lg:col-span-5');
+        colRight.classList.remove('hidden', 'lg:col-span-12');
+        colRight.classList.add('lg:col-span-7');
+        kdsWrapper.classList.remove('hidden');
+        adminWrapper.classList.remove('hidden');
+      } else if (view === 'customer') {
+        colCust.classList.remove('hidden', 'lg:col-span-5');
+        colCust.classList.add('lg:col-span-12');
+        colRight.classList.add('hidden');
+      } else if (view === 'kitchen') {
+        colCust.classList.add('hidden');
+        colRight.classList.remove('hidden', 'lg:col-span-7');
+        colRight.classList.add('lg:col-span-12');
+        kdsWrapper.classList.remove('hidden');
+        adminWrapper.classList.add('hidden');
+      } else if (view === 'admin') {
+        colCust.classList.add('hidden');
+        colRight.classList.remove('hidden', 'lg:col-span-7');
+        colRight.classList.add('lg:col-span-12');
+        kdsWrapper.classList.add('hidden');
+        adminWrapper.classList.remove('hidden');
+      }
+    }
+
+    function resetSimulator() {
+      simState.cart = {};
+      simState.orderCounter = 104;
+      simState.totalOrdersPlaced = 2;
+      simState.activeTickets = 2;
+      renderSimCart();
+      document.getElementById('sim-total-orders-count').textContent = '2';
+      document.getElementById('sim-active-tickets-count').textContent = '2';
+      document.getElementById('phone-order-tracker').classList.add('hidden');
+      document.getElementById('sim-order-notes').value = '';
+
+      // Reset stock
+      for (let i = 1; i <= 4; i++) {
+        if (!simState.itemsStock[i]) toggleItemStock(i);
+      }
+    }
+
+    // ---- 3. Interactive ROI & Revenue Calculator ----
+    function updateRoiCalc() {
+      const tables = parseInt(document.getElementById('slider-tables').value);
+      const spend = parseInt(document.getElementById('slider-spend').value);
+      const turns = parseInt(document.getElementById('slider-turns').value);
+
+      document.getElementById('calc-val-tables').textContent = `${tables} Tables`;
+      document.getElementById('calc-val-spend').textContent = `₹${spend.toLocaleString()}`;
+      document.getElementById('calc-val-turns').textContent = `${turns} Turns/day`;
+
+      // Calculations:
+      const dailyOrders = tables * turns;
+      const extraDailyOrders = dailyOrders * 0.12;
+      const monthlyRevenueUplift = Math.round(extraDailyOrders * spend * 28);
+
+      const annualPrintSavings = Math.round(tables * 750);
+      const staffHoursSaved = Math.round(tables * 3);
+      const paybackDays = Math.max(12, Math.round(45000 / (monthlyRevenueUplift / 30)));
+
+      document.getElementById('calc-res-monthly-rev').innerHTML = `+₹${monthlyRevenueUplift.toLocaleString()}<span class="text-xs text-muted font-normal">/mo</span>`;
+      document.getElementById('calc-res-print-savings').textContent = `₹${annualPrintSavings.toLocaleString()}/yr`;
+      document.getElementById('calc-res-hours-saved').textContent = `${staffHoursSaved} Hours`;
+      document.getElementById('calc-res-payback').textContent = `< ${paybackDays} Days`;
+    }
+
+    // ---- 4. Pitch Deck Carousel Logic ----
+    const totalSlides = 8;
+    let currentSlide = 0;
+    const track = document.getElementById('deck-track');
+    const dotsContainer = document.getElementById('slide-dots');
+
+    for (let i = 0; i < totalSlides; i++) {
+      const dot = document.createElement('div');
+      dot.className = `slide-indicator w-2 h-2 rounded-full bg-muted/30 cursor-pointer ${i === 0 ? 'active' : ''}`;
+      dot.onclick = () => goToSlide(i);
+      dotsContainer.appendChild(dot);
+    }
+
+    function goToSlide(n) {
+      currentSlide = n;
+      track.style.transform = `translateX(-${n * 100}%)`;
+      document.querySelectorAll('.slide-indicator').forEach((d, i) => {
+        d.classList.toggle('active', i === n);
+      });
+      document.getElementById('prev-btn').disabled = n === 0;
+      document.getElementById('next-btn').disabled = n === totalSlides - 1;
+    }
+
+    function nextSlide() { if (currentSlide < totalSlides - 1) goToSlide(currentSlide + 1); }
+    function prevSlide() { if (currentSlide > 0) goToSlide(currentSlide - 1); }
+
+    // Keyboard navigation when visible
+    document.addEventListener('keydown', (e) => {
+      const deckEl = document.getElementById('deck-container');
+      if (!deckEl) return;
+      const rect = deckEl.getBoundingClientRect();
+      if (rect.top < window.innerHeight && rect.bottom > 0) {
+        if (e.key === 'ArrowRight') nextSlide();
+        if (e.key === 'ArrowLeft') prevSlide();
+      }
+    });
+
+    // Touch swipe support
+    let touchStartX = 0;
+    const deckContainer = document.getElementById('deck-container');
+    deckContainer.addEventListener('touchstart', (e) => { touchStartX = e.touches[0].clientX; }, { passive: true });
+    deckContainer.addEventListener('touchend', (e) => {
+      const diff = touchStartX - e.changedTouches[0].clientX;
+      if (Math.abs(diff) > 45) { diff > 0 ? nextSlide() : prevSlide(); }
+    }, { passive: true });
+
+    // ---- 5. FAQ Accordion Toggle ----
+    function toggleFaq(card) {
+      const content = card.querySelector('.faq-content');
+      const icon = card.querySelector('.faq-icon');
+      const isHidden = content.classList.contains('hidden');
+
+      // Close other faqs
+      document.querySelectorAll('.faq-content').forEach(c => c.classList.add('hidden'));
+      document.querySelectorAll('.faq-icon').forEach(i => { i.textContent = '+'; i.style.transform = 'rotate(0deg)'; });
+
+      if (isHidden) {
+        content.classList.remove('hidden');
+        icon.textContent = '−';
+        icon.style.transform = 'rotate(180deg)';
+      }
+    }
+
+    // ---- 6. Form Submission Handler (Formspree Integration) ----
+    async function handleInquirySubmit(e) {
+      e.preventDefault();
+      const form = e.target;
+      const btn = document.getElementById('submit-form-btn');
+      const statusMsg = document.getElementById('form-status-msg');
+      const originalText = btn.textContent;
+
+      btn.disabled = true;
+      btn.innerHTML = '<span class="inline-block animate-spin mr-2">⏳</span> Submitting Request...';
+
+      try {
+        const formData = new FormData(form);
+        const response = await fetch('https://formspree.io/f/mqpzgepz', {
+          method: 'POST',
+          body: formData,
+          headers: {
+            'Accept': 'application/json'
+          }
+        });
+
+        if (response.ok) {
+          btn.textContent = '✓ Demo Request Received! We will contact you shortly.';
+          btn.classList.remove('bg-accent');
+          btn.classList.add('bg-emerald-600', 'text-white');
+          if (statusMsg) {
+            statusMsg.innerHTML = '<span class="text-emerald-400 font-semibold">Thank you! Your 14-day pilot reservation has been sent to our team.</span>';
+          }
+          form.reset();
+
+          setTimeout(() => {
+            btn.textContent = originalText;
+            btn.disabled = false;
+            btn.classList.add('bg-accent');
+            btn.classList.remove('bg-emerald-600', 'text-white');
+            if (statusMsg) {
+              statusMsg.innerHTML = '🔒 Privacy Guaranteed. We typically respond on WhatsApp / Phone within 2 business hours.';
+            }
+          }, 8000);
+        } else {
+          const data = await response.json();
+          throw new Error((data.errors && data.errors.map(err => err.message).join(', ')) || 'Submission failed');
+        }
+      } catch (err) {
+        console.error('Form submission error:', err);
+        btn.textContent = '⚠️ Submission Error. Please try again or WhatsApp us directly.';
+        btn.classList.add('bg-red-600', 'text-white');
+        btn.disabled = false;
+
+        setTimeout(() => {
+          btn.textContent = originalText;
+          btn.classList.remove('bg-red-600', 'text-white');
+        }, 5000);
+      }
+    }
+
+    // Initialize calculator
+    updateRoiCalc();
+  </script>
+</body>
+</html>

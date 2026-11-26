@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: qr-counter-system
+    runtime: node
+    plan: free
+    buildCommand: npm --prefix backend install && npm --prefix frontend install && npm --prefix frontend run build
+    startCommand: npm --prefix backend start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_CLIENT
+        value: postgres
+      - key: DATABASE_URL
+        fromDatabase:
+          name: qr-counter-db
+          property: connectionString
+      - key: PAYMENT_MODE
+        value: auto
+      - key: WHATSAPP_MODE
+        value: auto
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: OWNER_WHATSAPP_NUMBER
+        sync: false
+
+databases:
+  - name: qr-counter-db
+    plan: free
+    databaseName: cafe_counter_orders
+    user: cafe_admin

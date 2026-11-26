@@ -1,0 +1,108 @@
+const express = require('express');
+const QRCode = require('qrcode');
+const router = express.Router();
+const db = require('../config/db');
+const { getPaymentMode } = require('../services/paymentService');
+const { getWhatsAppMode } = require('../services/whatsappService');
+
+function resolvePublicMenuUrl(req) {
+  if (process.env.APP_PUBLIC_URL) {
+    return `${process.env.APP_PUBLIC_URL.replace(/\/$/, '')}/menu`;
+  }
+  const host = req.get('host');
+  if (host) {
+    return `${req.protocol}://${host}/menu`;
+  }
+  return 'http://localhost:5173/menu';
+}
+
+// GET /api/settings - Cafe config & integration status
+router.get('/', async (req, res) => {
+  try {
+    const { rows } = await db.query(
+      'SELECT cafe_name, tagline, upi_id, ai_upsells_enabled, updated_at FROM cafe_settings WHERE id = 1'
+    );
+    const settings = rows[0] || {
+      cafe_name: 'Garix Brew & Bite',
+      tagline: 'Scan · Pay · Pick Up at Counter',
+      upi_id: 'garixcafe@upi',
+      ai_upsells_enabled: true,
+    };
+
+    const orderUrl = resolvePublicMenuUrl(req);
+    const dialect = await db.getDialect();
+
+    res.json({
+      ...settings,
+      orderUrl,
+      capabilities: {
+        database: dialect,
+        paymentMode: getPaymentMode(),
+        whatsappMode: getWhatsAppMode(),
+        geminiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
+      },
+    });
+  } catch (err) {
+    console.error('Error reading settings:', err);
+    res.status(500).json({ error: 'Failed to read settings' });
+  }
+});
+
+// PUT /api/settings - Update cafe branding & settings
+router.put('/', async (req, res) => {
+  const { cafe_name, tagline, upi_id, ai_upsells_enabled } = req.body || {};
+
+  try {
+    const { rows } = await db.query(
+      `UPDATE cafe_settings
+       SET cafe_name = COALESCE($1, cafe_name),
+           tagline = COALESCE($2, tagline),
+           upi_id = COALESCE($3, upi_id),
+           ai_upsells_enabled = COALESCE($4, ai_upsells_enabled),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = 1
+       RETURNING cafe_name, tagline, upi_id, ai_upsells_enabled, updated_at`,
+      [
+        cafe_name !== undefined ? String(cafe_name).trim() : null,
+        tagline !== undefined ? String(tagline).trim() : null,
+        upi_id !== undefined ? String(upi_id).trim() : null,
+        ai_upsells_enabled !== undefined ? Boolean(ai_upsells_enabled) : null,
+      ]
+    );
+    res.json(rows[0]);
+  } catch (err) {
+    console.error('Error updating settings:', err);
+    res.status(500).json({ error: 'Failed to update settings' });
+  }
+});
+
+// GET /api/settings/qr - Generate single Master Counter QR PNG/SVG
+router.get('/qr', async (req, res) => {
+  const targetUrl = String(req.query.url || resolvePublicMenuUrl(req));
+  const format = (req.query.format || 'svg').toLowerCase();
+
+  try {
+    if (format === 'png') {
+      const buffer = await QRCode.toBuffer(targetUrl, {
+        width: 720,
+        margin: 2,
+        color: { dark: '#141519', light: '#FFFFFF' },
+      });
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Disposition', 'attachment; filename="counter-qr.png"');
+      return res.send(buffer);
+    }
+
+    const dataUrl = await QRCode.toDataURL(targetUrl, {
+      width: 512,
+      margin: 2,
+      color: { dark: '#141519', light: '#FFFFFF' },
+    });
+    res.json({ url: targetUrl, dataUrl });
+  } catch (err) {
+    console.error('Error generating QR code:', err);
+    res.status(500).json({ error: 'Failed to generate QR code' });
+  }
+});
+
+module.exports = router;

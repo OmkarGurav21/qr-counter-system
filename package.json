@@ -1,0 +1,13 @@
+{
+  "name": "qr-counter-system",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Single-QR Counter Pickup Cafe Ordering System with Payment Gate, WhatsApp & Gemini AI",
+  "scripts": {
+    "build": "npm --prefix backend install && npm --prefix frontend install && npm --prefix frontend run build",
+    "start": "npm --prefix backend start"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
