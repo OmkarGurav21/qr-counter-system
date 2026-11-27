@@ -14,30 +14,12 @@ import {
   updateOrderStatus,
 } from '../services/api';
 import { subscribeRoom } from '../services/realtime';
-
-function playChime() {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    [587.33, 880].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-      gain.gain.setValueAtTime(0.18, now + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.35);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.14);
-      osc.stop(now + idx * 0.14 + 0.36);
-    });
-  } catch {
-    // Audio playback blocked before user gesture
-  }
-}
+import {
+  installAutoUnlock,
+  unlockAudio,
+  playSound,
+  playSoundForOrderStatus,
+} from '../services/sound';
 
 function getMinutesAgo(timestamp) {
   const diff = Math.floor((Date.now() - new Date(timestamp).getTime()) / 60000);
@@ -49,14 +31,20 @@ function Kitchen() {
   const [orders, setOrders] = useState([]);
   const [connected, setConnected] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [audioState, setAudioState] = useState('suspended');
   const [filter, setFilter] = useState('all');
   const [busyId, setBusyId] = useState(null);
   const [, setTick] = useState(0);
   const soundRef = useRef(soundEnabled);
+  const knownStatusRef = useRef(new Map());
 
   useEffect(() => {
     soundRef.current = soundEnabled;
   }, [soundEnabled]);
+
+  useEffect(() => {
+    return installAutoUnlock(setAudioState);
+  }, []);
 
   // Refresh relative minute timers every 30s
   useEffect(() => {
@@ -66,7 +54,12 @@ function Kitchen() {
 
   useEffect(() => {
     getKitchenOrders()
-      .then((data) => setOrders(data))
+      .then((data) => {
+        const map = new Map();
+        data.forEach((o) => map.set(o.id, o.status));
+        knownStatusRef.current = map;
+        setOrders(data);
+      })
       .catch((err) => console.error('Failed to fetch kitchen orders:', err));
 
     return subscribeRoom('kitchen', {
@@ -74,13 +67,21 @@ function Kitchen() {
       onDisconnect: () => setConnected(false),
       events: {
         'new-order': (order) => {
+          const isNew = !knownStatusRef.current.has(order.id);
+          knownStatusRef.current.set(order.id, order.status);
           setOrders((prev) => {
             if (prev.some((o) => o.id === order.id)) return prev;
             return [...prev, order];
           });
-          if (soundRef.current) playChime();
+          if (isNew && soundRef.current) {
+            playSound('new_order');
+          }
         },
         'order-updated': (updated) => {
+          const prevStatus = knownStatusRef.current.get(updated.id);
+          const statusChanged = prevStatus !== updated.status;
+          knownStatusRef.current.set(updated.id, updated.status);
+
           setOrders((prev) => {
             if (updated.status === 'completed') {
               return prev.filter((o) => o.id !== updated.id);
@@ -89,12 +90,24 @@ function Kitchen() {
             if (!exists) return [...prev, updated];
             return prev.map((o) => (o.id === updated.id ? updated : o));
           });
+
+          if (statusChanged && soundRef.current) {
+            playSoundForOrderStatus(updated.status);
+          }
         },
       },
     });
   }, []);
 
   const handleStatusChange = async (orderId, nextStatus) => {
+    const prevStatus = knownStatusRef.current.get(orderId);
+    knownStatusRef.current.set(orderId, nextStatus);
+    await unlockAudio();
+    setAudioState('running');
+    if (soundRef.current) {
+      playSoundForOrderStatus(nextStatus);
+    }
+
     try {
       setBusyId(orderId);
       const updated = await updateOrderStatus(orderId, nextStatus);
@@ -105,6 +118,9 @@ function Kitchen() {
         return prev.map((o) => (o.id === updated.id ? updated : o));
       });
     } catch (err) {
+      if (prevStatus !== undefined) {
+        knownStatusRef.current.set(orderId, prevStatus);
+      }
       console.error('Status update failed:', err);
     } finally {
       setBusyId(null);
@@ -160,11 +176,29 @@ function Kitchen() {
             </span>
           </div>
 
+          {soundEnabled && audioState === 'suspended' && (
+            <button
+              onClick={async () => {
+                await unlockAudio();
+                setAudioState('running');
+                playSound('new_order');
+              }}
+              className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold bg-amber-400 text-black animate-pulse"
+            >
+              <Volume2 className="w-4 h-4" />
+              Tap to Activate Audio
+            </button>
+          )}
+
           <button
-            onClick={() => {
+            onClick={async () => {
               const next = !soundEnabled;
               setSoundEnabled(next);
-              if (next) playChime();
+              if (next) {
+                await unlockAudio();
+                setAudioState('running');
+                playSound('new_order');
+              }
             }}
             className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold border transition ${
               soundEnabled

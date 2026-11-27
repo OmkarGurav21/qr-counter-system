@@ -1,5 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { subscribeRoom } from '../services/realtime';
+import {
+  installAutoUnlock,
+  unlockAudio,
+  playSound,
+  playSoundForOrderStatus,
+} from '../services/sound';
 import {
   CheckCircle2,
   Clock,
@@ -10,6 +16,8 @@ import {
   Copy,
   Check,
   Sparkles,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 
 const STATUS_STEPS = [
@@ -27,10 +35,23 @@ function getStepIndex(status) {
 function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewOrder }) {
   const [order, setOrder] = useState(initialOrder);
   const [copied, setCopied] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [audioState, setAudioState] = useState('suspended');
+  const soundRef = useRef(soundEnabled);
+  const lastStatusRef = useRef(initialOrder?.status);
+
+  useEffect(() => {
+    soundRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    return installAutoUnlock(setAudioState);
+  }, []);
 
   useEffect(() => {
     setOrder(initialOrder);
-  }, [initialOrder]);
+    lastStatusRef.current = initialOrder?.status;
+  }, [initialOrder?.id]);
 
   useEffect(() => {
     if (!order?.id) return;
@@ -38,6 +59,13 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
       events: {
         'order-updated': (updated) => {
           if (updated && updated.id === order.id) {
+            const statusChanged = updated.status && updated.status !== lastStatusRef.current;
+            if (statusChanged) {
+              lastStatusRef.current = updated.status;
+              if (soundRef.current) {
+                playSoundForOrderStatus(updated.status);
+              }
+            }
             setOrder(updated);
           }
         },
@@ -81,7 +109,7 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
         {/* Main Token Ticket Card */}
         <div className="bg-white rounded-3xl shadow-xl border border-stone-200/80 overflow-hidden">
           <div
-            className={`px-6 py-7 text-center transition-colors ${
+            className={`px-6 pt-5 pb-7 text-center transition-colors ${
               isReady
                 ? 'bg-emerald-600 text-white'
                 : isCompleted
@@ -89,10 +117,39 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
                 : 'bg-[#141519] text-white'
             }`}
           >
-            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-white/70">
-              {cafeName} · Counter Pickup Token
-            </p>
-            <div className="mt-3 inline-flex items-baseline justify-center gap-1">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <p className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.16em] text-white/70 truncate text-left">
+                {cafeName} · Pickup Token
+              </p>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (soundEnabled && audioState === 'suspended') {
+                    await unlockAudio();
+                    setAudioState('running');
+                    playSound('ready');
+                    return;
+                  }
+                  const next = !soundEnabled;
+                  setSoundEnabled(next);
+                  if (next) {
+                    await unlockAudio();
+                    setAudioState('running');
+                    playSound('preparing');
+                  }
+                }}
+                className="shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold bg-white/15 hover:bg-white/25 text-white transition"
+                title="Toggle status chimes"
+              >
+                {soundEnabled ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
+                {!soundEnabled
+                  ? 'Muted'
+                  : audioState === 'suspended'
+                  ? 'Tap for Chimes'
+                  : 'Chimes On'}
+              </button>
+            </div>
+            <div className="mt-1 inline-flex items-baseline justify-center gap-1">
               <span className="font-mono text-2xl text-orange-400 font-bold">#</span>
               <span className="font-display font-bold text-6xl tracking-tight">
                 {order.token_no || order.id}

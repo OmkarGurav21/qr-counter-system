@@ -14,6 +14,7 @@ import {
   ChefHat,
 } from 'lucide-react';
 import { getMenu, getCartUpsells, createCheckout } from '../services/api';
+import { unlockAudio } from '../services/sound';
 import PaymentModal from '../components/PaymentModal';
 import TokenTrackerCard from '../components/TokenTrackerCard';
 
@@ -145,6 +146,7 @@ function Menu() {
 
   const handleCheckoutSubmit = async (e) => {
     e.preventDefault();
+    unlockAudio();
     setCheckoutError(null);
 
     if (customerName.trim().length < 2) {

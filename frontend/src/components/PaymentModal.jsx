@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { ShieldCheck, Smartphone, CreditCard, X, Loader2, CheckCircle2 } from 'lucide-react';
 import { verifyPayment } from '../services/api';
+import { unlockAudio } from '../services/sound';
 
 function loadRazorpayScript() {
   return new Promise((resolve) => {
@@ -79,6 +80,7 @@ function PaymentModal({ checkoutData, onSuccess, onClose, onError }) {
   const isRazorpay = checkoutData.payment?.provider === 'razorpay';
 
   const handleDemoPay = async () => {
+    unlockAudio();
     try {
       setProcessing(true);
       const verified = await verifyPayment(checkoutData.orderId, {
