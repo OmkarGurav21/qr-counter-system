@@ -23,8 +23,8 @@ function TrackOrder() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center">
-        <div className="w-9 h-9 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-gradient-to-b from-[#F9E8D6] to-[#FAF7F2] flex items-center justify-center">
+        <div className="w-10 h-10 border-[3px] border-[#17171A] border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
@@ -32,11 +32,11 @@ function TrackOrder() {
   if (error || !order) {
     return (
       <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6">
-        <div className="bg-white rounded-3xl p-8 text-center max-w-sm shadow-sm border border-stone-200">
-          <p className="text-stone-700 font-medium mb-4">{error || 'Order not found'}</p>
+        <div className="bg-white rounded-[28px] p-8 text-center max-w-sm shadow-crevio border border-[#EAE5DC]">
+          <p className="text-[#17171A] font-semibold mb-4">{error || 'Order not found'}</p>
           <button
             onClick={() => navigate('/menu')}
-            className="px-6 py-3 rounded-2xl bg-orange-500 text-white font-semibold text-sm"
+            className="px-6 py-3 rounded-full bg-[#17171A] hover:bg-[#2A2A30] text-white font-semibold text-sm transition"
           >
             Back to Menu
           </button>

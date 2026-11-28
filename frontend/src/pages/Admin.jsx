@@ -309,25 +309,28 @@ function Admin() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] text-stone-900">
-      {/* Executive Header */}
-      <header className="bg-[#141519] text-white no-print">
+    <div className="min-h-screen bg-[#FAF7F2] text-[#17171A]">
+      {/* Executive Studio Header */}
+      <header className="bg-[#17171A] text-white no-print">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.18em] text-orange-400">
+            <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#F7DEC4]">
               <span>{settings.cafe_name}</span>
               <span>·</span>
               <span>Counter OS</span>
             </div>
-            <h1 className="font-display font-bold text-2xl mt-0.5">
-              Owner &amp; AI Studio Console
+            <h1 className="font-display font-bold text-2xl tracking-[-0.025em] mt-0.5">
+              Owner &amp;{' '}
+              <span className="font-serif italic font-semibold text-[#F7DEC4]">
+                Studio Console
+              </span>
             </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {aiStatus && (
               <div className="hidden md:flex items-center gap-2 text-[11px] font-mono text-stone-300 bg-white/5 border border-white/10 rounded-full px-3.5 py-1.5">
-                <span className={aiStatus.geminiConfigured ? 'text-emerald-400' : 'text-amber-300'}>
+                <span className={aiStatus.geminiConfigured ? 'text-emerald-400' : 'text-[#F7DEC4]'}>
                   AI: {aiStatus.geminiConfigured ? aiStatus.model : 'Fallback Mode'}
                 </span>
                 <span>·</span>
@@ -339,7 +342,7 @@ function Admin() {
             <Link
               to="/menu"
               target="_blank"
-              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold flex items-center gap-1.5"
+              className="px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold flex items-center gap-1.5 transition"
             >
               Customer Menu
               <ExternalLink className="w-3.5 h-3.5" />
@@ -347,7 +350,7 @@ function Admin() {
             <Link
               to="/kitchen"
               target="_blank"
-              className="px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-xs font-semibold flex items-center gap-1.5"
+              className="px-4 py-2 rounded-full bg-[#F7DEC4] hover:bg-[#F0CCA6] text-[#17171A] text-xs font-bold flex items-center gap-1.5 transition"
             >
               Kitchen Screen
               <ExternalLink className="w-3.5 h-3.5" />
@@ -356,7 +359,7 @@ function Admin() {
         </div>
 
         {/* Nav Tabs */}
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex gap-2 overflow-x-auto hide-scrollbar pb-3">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex gap-2 overflow-x-auto hide-scrollbar pb-3.5">
           {[
             { id: 'menu', label: 'Menu & AI Upsells', icon: UtensilsCrossed },
             { id: 'importer', label: 'AI Photo-to-Menu', icon: Upload },
@@ -369,13 +372,13 @@ function Admin() {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 whitespace-nowrap transition ${
+                className={`px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 whitespace-nowrap transition ${
                   active
-                    ? 'bg-white text-stone-900'
+                    ? 'bg-white text-[#17171A]'
                     : 'text-stone-300 hover:bg-white/10'
                 }`}
               >
-                <Icon className="w-4 h-4" />
+                <Icon className="w-3.5 h-3.5" />
                 {tab.label}
               </button>
             );
@@ -862,56 +865,61 @@ function Admin() {
               </button>
             </form>
 
-            {/* Printable Single Counter QR Standee */}
-            <div className="bg-white rounded-3xl p-8 border border-stone-200 shadow-lg text-center print-only-standee">
-              <span className="inline-block font-mono text-[10px] uppercase tracking-[0.22em] text-orange-600 bg-orange-50 px-3 py-1 rounded-full font-bold">
-                No Tables Needed · Single Counter QR
-              </span>
-              <h3 className="font-display font-bold text-3xl text-stone-900 mt-3">
-                {settings.cafe_name}
-              </h3>
-              <p className="text-sm text-stone-500 mt-1">{settings.tagline}</p>
-
-              <div
-                ref={qrWrapRef}
-                className="my-6 inline-block p-5 bg-white rounded-3xl border-2 border-stone-900 shadow-sm"
-              >
-                <QRCodeCanvas value={qrTargetUrl} size={220} level="H" />
+            {/* Printable Crevio Arch Single Counter QR Standee */}
+            <div className="bg-white rounded-[32px] overflow-hidden border border-[#EAE5DC] shadow-crevio text-center print-only-standee">
+              <div className="bg-gradient-to-b from-[#DCE7F4] via-[#F2E6DA] to-[#F7DEC4] px-6 pt-7 pb-10">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-[#5E5247] bg-white/85 px-3 py-1 rounded-full font-bold">
+                  <QrCode className="w-3 h-3 text-[#7A512E]" />
+                  No Tables Needed · Single Counter QR
+                </span>
+                <h3 className="font-display font-extrabold text-3xl text-[#17171A] mt-3 tracking-tight">
+                  {settings.cafe_name}
+                </h3>
+                <p className="text-xs font-medium text-[#5E5247] mt-1">{settings.tagline}</p>
               </div>
 
-              <div className="bg-stone-900 text-white rounded-2xl p-4 text-xs space-y-1 max-w-xs mx-auto">
-                <p className="font-bold text-orange-400 uppercase tracking-wider">
-                  How to Order in 20 Seconds
-                </p>
-                <p>1. Scan QR → Pick your items</p>
-                <p>2. Enter Name &amp; WhatsApp → Pay online</p>
-                <p>3. Get Token # &amp; pickup alert on WhatsApp!</p>
-              </div>
+              <div className="-mt-6 rounded-t-[28px] bg-white px-8 pt-6 pb-8">
+                <div
+                  ref={qrWrapRef}
+                  className="mb-6 inline-block p-5 bg-white rounded-3xl border-2 border-[#17171A] shadow-sm"
+                >
+                  <QRCodeCanvas value={qrTargetUrl} size={220} level="H" />
+                </div>
 
-              <div className="flex gap-3 mt-6 no-print">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const canvas = qrWrapRef.current?.querySelector('canvas');
-                    if (!canvas) return;
-                    const link = document.createElement('a');
-                    link.download = 'counter-qr.png';
-                    link.href = canvas.toDataURL('image/png');
-                    link.click();
-                  }}
-                  className="flex-1 py-3 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-900 font-semibold text-xs flex items-center justify-center gap-2"
-                >
-                  <Download className="w-4 h-4" />
-                  Download PNG
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="flex-1 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold text-xs flex items-center justify-center gap-2"
-                >
-                  <Printer className="w-4 h-4" />
-                  Print Standee
-                </button>
+                <div className="bg-[#17171A] text-white rounded-2xl p-4 text-xs space-y-1.5 max-w-xs mx-auto text-left">
+                  <p className="font-mono font-bold text-[#F7DEC4] uppercase tracking-wider text-center pb-1">
+                    Order in 20 Seconds
+                  </p>
+                  <p>1. Scan QR and tap your favorites</p>
+                  <p>2. Enter Name &amp; WhatsApp to pay online</p>
+                  <p>3. Collect at counter on Token &amp; WhatsApp alert</p>
+                </div>
+
+                <div className="flex gap-3 mt-6 no-print">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const canvas = qrWrapRef.current?.querySelector('canvas');
+                      if (!canvas) return;
+                      const link = document.createElement('a');
+                      link.download = 'counter-qr.png';
+                      link.href = canvas.toDataURL('image/png');
+                      link.click();
+                    }}
+                    className="flex-1 py-3 rounded-full bg-[#FAF7F2] hover:bg-[#EFECE3] border border-[#E5DEC9] text-[#17171A] font-semibold text-xs flex items-center justify-center gap-2 transition"
+                  >
+                    <Download className="w-4 h-4" />
+                    Download PNG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="flex-1 py-3 rounded-full bg-[#17171A] hover:bg-[#2A2A30] text-white font-semibold text-xs flex items-center justify-center gap-2 transition"
+                  >
+                    <Printer className="w-4 h-4 text-[#F7DEC4]" />
+                    Print Standee
+                  </button>
+                </div>
               </div>
             </div>
           </div>

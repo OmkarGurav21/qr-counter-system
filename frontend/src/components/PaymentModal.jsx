@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ShieldCheck, Smartphone, CreditCard, X, Loader2, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, Smartphone, CreditCard, X, Loader2, CheckCircle2, ArrowRight } from 'lucide-react';
 import { verifyPayment } from '../services/api';
 import { unlockAudio } from '../services/sound';
 
@@ -45,7 +45,7 @@ function PaymentModal({ checkoutData, onSuccess, onClose, onError }) {
           name: checkoutData.customer.name,
           contact: checkoutData.customer.whatsappNumber,
         },
-        theme: { color: '#F97316' },
+        theme: { color: '#17171A' },
         handler: async (response) => {
           try {
             const verified = await verifyPayment(checkoutData.orderId, {
@@ -98,12 +98,12 @@ function PaymentModal({ checkoutData, onSuccess, onClose, onError }) {
 
   if (isRazorpay) {
     return (
-      <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl">
-          <Loader2 className="w-10 h-10 text-orange-500 animate-spin mx-auto mb-3" />
-          <h3 className="font-display font-bold text-lg text-ink">Opening Razorpay Checkout…</h3>
-          <p className="text-sm text-gray-500 mt-1">
-            Order goes to the kitchen as soon as payment completes.
+      <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="bg-white rounded-[32px] p-7 max-w-sm w-full text-center shadow-2xl border border-[#EAE5DC]">
+          <Loader2 className="w-10 h-10 text-[#17171A] animate-spin mx-auto mb-3.5" />
+          <h3 className="font-display font-bold text-lg text-[#17171A]">Opening Secure Checkout…</h3>
+          <p className="text-xs text-[#6E717A] mt-1">
+            Order sends to kitchen immediately once payment confirms.
           </p>
         </div>
       </div>
@@ -111,35 +111,37 @@ function PaymentModal({ checkoutData, onSuccess, onClose, onError }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden animate-in fade-in">
-        {/* Top bar */}
-        <div className="bg-[#141519] text-white px-6 py-5 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-white w-full sm:max-w-md rounded-t-[32px] sm:rounded-[32px] shadow-2xl overflow-hidden">
+        {/* Crevio Warm Peach Header */}
+        <div className="bg-gradient-to-b from-[#F9E8D6] to-[#F7DEC4] text-[#17171A] px-6 pt-5 pb-8 flex items-start justify-between">
           <div>
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-amber-400 bg-amber-500/10 border border-amber-400/20 px-2.5 py-0.5 rounded-full">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Interactive Sandbox Pay
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#5E5247] bg-white/80 border border-white px-2.5 py-1 rounded-full font-semibold">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+              Instant UPI Gate
             </span>
-            <h3 className="font-display font-bold text-xl mt-2">
+            <h3 className="font-display font-extrabold text-2xl mt-2.5 font-tabular">
               Pay ₹{Number(checkoutData.amount).toFixed(0)}
             </h3>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-[#5E5247] mt-0.5 font-medium">
               {checkoutData.customer.name} · +{checkoutData.customer.whatsappNumber}
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
             disabled={processing}
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-gray-300"
+            className="w-9 h-9 rounded-full bg-white/80 hover:bg-white flex items-center justify-center text-[#17171A] transition"
             aria-label="Close payment modal"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 space-y-5">
+        {/* Overlapping White Body */}
+        <div className="-mt-4 rounded-t-[28px] bg-white p-6 space-y-5 relative z-10">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2.5">
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#7B7E87] mb-2.5">
               Select Payment Method
             </p>
             <div className="grid grid-cols-2 gap-2.5">
@@ -156,43 +158,46 @@ function PaymentModal({ checkoutData, onSuccess, onClose, onError }) {
                     key={opt.label}
                     type="button"
                     onClick={() => setSelectedMethod(opt.label)}
-                    className={`p-3 rounded-2xl border text-left transition-all ${
+                    className={`p-3.5 rounded-2xl border text-left transition-all ${
                       active
-                        ? 'border-orange-500 bg-orange-50 ring-2 ring-orange-500/20'
-                        : 'border-gray-200 hover:border-gray-300 bg-white'
+                        ? 'border-[#17171A] bg-[#FCF1E4] ring-1 ring-[#17171A]'
+                        : 'border-[#EAE5DC] hover:border-[#C8BFB2] bg-white'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <Icon className={`w-4 h-4 ${active ? 'text-orange-600' : 'text-gray-500'}`} />
-                      {active && <CheckCircle2 className="w-4 h-4 text-orange-500" />}
+                      <Icon className={`w-4 h-4 ${active ? 'text-[#17171A]' : 'text-[#7B7E87]'}`} />
+                      {active && <CheckCircle2 className="w-4 h-4 text-[#17171A]" />}
                     </div>
-                    <p className="font-semibold text-sm text-gray-900 mt-2">{opt.label}</p>
-                    <p className="text-[11px] text-gray-500">{opt.sub}</p>
+                    <p className="font-semibold text-sm text-[#17171A] mt-2">{opt.label}</p>
+                    <p className="text-[11px] text-[#6E717A]">{opt.sub}</p>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <div className="bg-amber-50 border border-amber-200/80 rounded-2xl p-3.5 text-xs text-amber-900 leading-relaxed">
-            <strong>Payment-Gated Kitchen:</strong> Your order is sent to the kitchen &amp; WhatsApp
-            only after payment confirms. Estimated pickup:{' '}
-            <strong>~{checkoutData.estimatedMinutes} mins</strong>.
+          <div className="bg-[#FAF7F2] border border-[#EAE5DC] rounded-2xl p-3.5 text-xs text-[#5E5247] leading-relaxed">
+            <strong className="text-[#17171A]">Payment-Gated Kitchen:</strong> Order enters the
+            live kitchen queue &amp; dispatches WhatsApp receipt right after confirmation (~
+            <strong className="text-[#17171A]">{checkoutData.estimatedMinutes} mins</strong>).
           </div>
 
           <button
             type="button"
             onClick={handleDemoPay}
             disabled={processing}
-            className="w-full py-4 rounded-2xl bg-orange-500 hover:bg-orange-600 active:scale-[0.99] text-white font-display font-bold text-base shadow-lg shadow-orange-500/25 transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+            className="w-full py-4 rounded-full bg-[#17171A] hover:bg-[#2A2A30] active:scale-[0.99] text-white font-display font-bold text-sm sm:text-base shadow-pill transition-all flex items-center justify-center gap-2 disabled:opacity-60"
           >
             {processing ? (
               <>
-                <Loader2 className="w-5 h-5 animate-spin" />
-                Verifying &amp; Generating Token…
+                <Loader2 className="w-5 h-5 animate-spin text-[#F7DEC4]" />
+                <span>Verifying &amp; Issuing Token…</span>
               </>
             ) : (
-              <>Confirm &amp; Pay ₹{Number(checkoutData.amount).toFixed(0)} via {selectedMethod}</>
+              <>
+                <span>Confirm &amp; Pay ₹{Number(checkoutData.amount).toFixed(0)}</span>
+                <ArrowRight className="w-4 h-4 text-[#F7DEC4]" />
+              </>
             )}
           </button>
         </div>

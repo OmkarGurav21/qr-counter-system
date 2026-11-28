@@ -149,19 +149,26 @@ function Kitchen() {
     new Date(ts).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 
   return (
-    <div className="min-h-screen bg-[#0E1015] text-white p-4 sm:p-6">
+    <div className="min-h-screen bg-[#0E1014] text-[#F8F6F2] p-4 sm:p-6">
       {/* Header */}
       <header className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/10">
         <div>
-          <div className="flex items-center gap-2.5">
-            <ChefHat className="w-7 h-7 text-orange-500" />
-            <h1 className="font-display font-bold text-2xl sm:text-3xl tracking-tight">
-              Counter Kitchen Display
-            </h1>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-[#F7DEC4] text-[#17171A] flex items-center justify-center shrink-0">
+              <ChefHat className="w-5 h-5" />
+            </div>
+            <div>
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#F7DEC4]/80">
+                Live Bar &amp; Counter Queue
+              </span>
+              <h1 className="font-display font-bold text-2xl sm:text-[26px] tracking-[-0.025em] leading-tight">
+                Counter{' '}
+                <span className="font-serif italic font-semibold text-[#F7DEC4]">
+                  Kitchen Display
+                </span>
+              </h1>
+            </div>
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Only verified paid orders appear here · Oldest tickets first
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -171,7 +178,7 @@ function Kitchen() {
                 connected ? 'bg-emerald-400 pulse-dot' : 'bg-red-500'
               }`}
             />
-            <span className="text-slate-300 font-medium">
+            <span className="text-stone-300 font-medium">
               {connected ? 'Live Sync' : 'Reconnecting'}
             </span>
           </div>
@@ -183,10 +190,10 @@ function Kitchen() {
                 setAudioState('running');
                 playSound('new_order');
               }}
-              className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold bg-amber-400 text-black animate-pulse"
+              className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold bg-[#F7DEC4] text-[#17171A] animate-pulse"
             >
               <Volume2 className="w-4 h-4" />
-              Tap to Activate Audio
+              Activate Audio
             </button>
           )}
 
@@ -202,12 +209,12 @@ function Kitchen() {
             }}
             className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold border transition ${
               soundEnabled
-                ? 'bg-orange-500/15 border-orange-500/40 text-orange-300'
+                ? 'bg-[#F7DEC4]/15 border-[#F7DEC4]/40 text-[#F7DEC4]'
                 : 'bg-white/5 border-white/10 text-slate-400'
             }`}
           >
             {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-            {soundEnabled ? 'Chime On' : 'Muted'}
+            {soundEnabled ? 'Chimes On' : 'Muted'}
           </button>
         </div>
       </header>
@@ -223,10 +230,10 @@ function Kitchen() {
             <button
               key={tab.id}
               onClick={() => setFilter(tab.id)}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold transition ${
+              className={`px-4 py-2 rounded-full text-xs font-semibold transition ${
                 filter === tab.id
-                  ? 'bg-orange-500 text-white'
-                  : 'bg-[#181B23] text-slate-300 hover:bg-[#222631] border border-white/10'
+                  ? 'bg-[#F7DEC4] text-[#17171A]'
+                  : 'bg-[#171920] text-stone-300 hover:bg-[#222530] border border-white/10'
               }`}
             >
               {tab.label}
@@ -234,8 +241,8 @@ function Kitchen() {
           ))}
         </div>
 
-        <div className="flex items-center gap-4 text-xs font-mono text-slate-400">
-          <span>QUEUED: <strong className="text-orange-400">{counts.queued}</strong></span>
+        <div className="flex items-center gap-4 text-xs font-mono text-stone-400 font-tabular">
+          <span>QUEUED: <strong className="text-[#F7DEC4]">{counts.queued}</strong></span>
           <span>PREPARING: <strong className="text-amber-300">{counts.preparing}</strong></span>
           <span>READY: <strong className="text-emerald-400">{counts.ready}</strong></span>
         </div>
@@ -244,13 +251,15 @@ function Kitchen() {
       {/* Tickets Grid */}
       <main className="max-w-7xl mx-auto mt-6">
         {visibleOrders.length === 0 ? (
-          <div className="bg-[#161922] border border-white/10 rounded-3xl h-80 flex flex-col items-center justify-center text-center p-6">
-            <Flame className="w-10 h-10 text-slate-600 mb-3" />
-            <p className="font-display text-xl text-slate-400 font-semibold">
+          <div className="bg-[#15171D] border border-white/10 rounded-[28px] h-80 flex flex-col items-center justify-center text-center p-6">
+            <div className="w-12 h-12 rounded-2xl bg-[#F7DEC4]/10 border border-[#F7DEC4]/25 text-[#F7DEC4] flex items-center justify-center mb-3.5">
+              <Flame className="w-6 h-6" />
+            </div>
+            <p className="font-display text-xl text-stone-200 font-semibold">
               No active counter orders
             </p>
-            <p className="text-xs text-slate-500 mt-1">
-              Paid QR orders will chime and appear automatically.
+            <p className="text-xs text-stone-400 mt-1">
+              Verified paid QR tickets will chime and appear automatically.
             </p>
           </div>
         ) : (
@@ -265,12 +274,12 @@ function Kitchen() {
               return (
                 <div
                   key={order.id}
-                  className={`rounded-3xl p-5 border-2 flex flex-col justify-between transition-all ${
+                  className={`rounded-[28px] p-5 border flex flex-col justify-between transition-all ${
                     isReady
-                      ? 'bg-emerald-950/35 border-emerald-500/70'
+                      ? 'bg-[#0E2419] border-emerald-500/60'
                       : isPreparing
-                      ? 'bg-[#191C26] border-amber-400/70'
-                      : 'bg-[#191C26] border-orange-500/70'
+                      ? 'bg-[#171920] border-amber-300/60'
+                      : 'bg-[#171920] border-[#F7DEC4]/60'
                   }`}
                 >
                   <div>
@@ -278,21 +287,21 @@ function Kitchen() {
                     <div className="flex items-start justify-between gap-2 pb-4 border-b border-white/10">
                       <div>
                         <span
-                          className={`inline-block text-[10px] font-mono uppercase tracking-widest px-2.5 py-0.5 rounded-full font-bold ${
+                          className={`inline-block text-[10px] font-mono uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-full font-bold ${
                             isReady
-                              ? 'bg-emerald-500 text-black'
+                              ? 'bg-emerald-400 text-[#0E1014]'
                               : isPreparing
-                              ? 'bg-amber-400 text-black'
-                              : 'bg-orange-500 text-white'
+                              ? 'bg-amber-300 text-[#0E1014]'
+                              : 'bg-[#F7DEC4] text-[#17171A]'
                           }`}
                         >
                           {isReady ? 'READY FOR PICKUP' : isPreparing ? 'PREPARING' : 'NEW PAID'}
                         </span>
-                        <div className="flex items-baseline gap-2 mt-2">
-                          <span className="font-display font-bold text-5xl text-white">
+                        <div className="flex items-baseline gap-2.5 mt-2">
+                          <span className="font-display font-extrabold text-5xl text-white font-tabular tracking-tight">
                             #{order.token_no || order.id}
                           </span>
-                          <span className="text-lg font-semibold text-slate-200 truncate max-w-[150px]">
+                          <span className="text-lg font-semibold text-stone-200 truncate max-w-[150px]">
                             {order.customer_name}
                           </span>
                         </div>
@@ -300,16 +309,16 @@ function Kitchen() {
 
                       <div className="text-right">
                         <div
-                          className={`inline-flex items-center gap-1 font-mono text-xs font-bold px-2.5 py-1 rounded-lg ${
+                          className={`inline-flex items-center gap-1 font-mono text-xs font-bold px-2.5 py-1 rounded-full font-tabular ${
                             isLate
                               ? 'bg-red-500/20 text-red-300 border border-red-500/30'
-                              : 'bg-white/5 text-slate-300'
+                              : 'bg-white/5 text-stone-300'
                           }`}
                         >
                           <Clock className="w-3.5 h-3.5" />
                           {minsAgo}m ago
                         </div>
-                        <p className="text-[11px] text-slate-400 mt-1">
+                        <p className="text-[11px] font-mono text-stone-400 mt-1.5 font-tabular">
                           {formatTime(order.paid_at || order.created_at)} · ₹
                           {Number(order.total_amount).toFixed(0)}
                         </p>
@@ -321,10 +330,10 @@ function Kitchen() {
                       {(order.items || []).map((item, idx) => (
                         <div
                           key={idx}
-                          className="flex items-center justify-between text-lg font-medium"
+                          className="flex items-center justify-between text-base sm:text-lg font-medium"
                         >
-                          <span className="text-slate-100">{item.name}</span>
-                          <span className="font-mono font-bold text-orange-400 bg-orange-500/10 px-2.5 py-0.5 rounded-lg">
+                          <span className="text-stone-100">{item.name}</span>
+                          <span className="font-mono font-bold text-[#F7DEC4] bg-[#F7DEC4]/10 border border-[#F7DEC4]/20 px-2.5 py-0.5 rounded-full text-sm font-tabular">
                             ×{item.qty}
                           </span>
                         </div>
@@ -332,8 +341,8 @@ function Kitchen() {
                     </div>
 
                     {order.notes && (
-                      <div className="mb-4 bg-amber-500/15 border border-amber-400/30 rounded-xl px-3 py-2 text-xs text-amber-200">
-                        <strong>Note:</strong> {order.notes}
+                      <div className="mb-4 bg-[#F7DEC4]/10 border border-[#F7DEC4]/25 rounded-2xl px-3.5 py-2 text-xs text-[#F7DEC4]">
+                        <strong className="font-semibold">Prep Note:</strong> {order.notes}
                       </div>
                     )}
                   </div>
@@ -345,14 +354,14 @@ function Kitchen() {
                         <button
                           onClick={() => handleStatusChange(order.id, 'preparing')}
                           disabled={busyId === order.id}
-                          className="py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-display font-bold text-sm transition disabled:opacity-50"
+                          className="py-3 rounded-full bg-amber-300 hover:bg-amber-200 text-[#17171A] font-display font-bold text-sm transition disabled:opacity-50"
                         >
                           Start Prep
                         </button>
                         <button
                           onClick={() => handleStatusChange(order.id, 'ready')}
                           disabled={busyId === order.id}
-                          className="py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-display font-bold text-sm transition flex items-center justify-center gap-1 disabled:opacity-50"
+                          className="py-3 rounded-full bg-emerald-400 hover:bg-emerald-300 text-[#17171A] font-display font-bold text-sm transition flex items-center justify-center gap-1.5 disabled:opacity-50"
                         >
                           <BellRing className="w-4 h-4" />
                           Ready
@@ -364,7 +373,7 @@ function Kitchen() {
                       <button
                         onClick={() => handleStatusChange(order.id, 'ready')}
                         disabled={busyId === order.id}
-                        className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-display font-bold text-sm transition flex items-center justify-center gap-2 disabled:opacity-50"
+                        className="w-full py-3.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-[#17171A] font-display font-bold text-sm transition flex items-center justify-center gap-2 disabled:opacity-50"
                       >
                         <BellRing className="w-4 h-4" />
                         Mark Ready &amp; Alert WhatsApp
@@ -373,14 +382,14 @@ function Kitchen() {
 
                     {isReady && (
                       <div className="space-y-2">
-                        <div className="flex items-center justify-center gap-1.5 text-[11px] text-emerald-300">
+                        <div className="flex items-center justify-center gap-1.5 text-[11px] text-emerald-300 font-medium">
                           <MessageCircle className="w-3.5 h-3.5" />
                           WhatsApp pickup alert dispatched
                         </div>
                         <button
                           onClick={() => handleStatusChange(order.id, 'completed')}
                           disabled={busyId === order.id}
-                          className="w-full py-3.5 rounded-xl bg-white hover:bg-stone-200 text-black font-display font-bold text-sm transition flex items-center justify-center gap-2 disabled:opacity-50"
+                          className="w-full py-3.5 rounded-full bg-[#F8F6F2] hover:bg-white text-[#17171A] font-display font-bold text-sm transition flex items-center justify-center gap-2 disabled:opacity-50"
                         >
                           <CheckCheck className="w-4 h-4" />
                           Mark Collected
