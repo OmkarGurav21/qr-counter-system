@@ -310,3 +310,120 @@ export function CafeItemArtwork({ item, size = 'card', className = '' }) {
     </svg>
   );
 }
+
+/**
+ * Oversized Phicafe-inspired pop-out centerpiece illustration:
+ * layered iced brew tumbler flanked by glossy 3D-shaded roasted coffee beans.
+ */
+export function HeroCoffeeShowcaseArtwork({ className = '' }) {
+  const uid = useId().replace(/:/g, '');
+  return (
+    <svg
+      viewBox="0 0 240 185"
+      className={`w-52 h-40 sm:w-56 sm:h-44 drop-shadow-[0_18px_22px_rgba(0,0,0,0.34)] ${className}`}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`hb_cup_${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#422413" />
+          <stop offset="50%" stopColor="#8B532C" />
+          <stop offset="100%" stopColor="#F5E3CE" />
+        </linearGradient>
+        <linearGradient id={`hb_crema_${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#FFFDF9" />
+          <stop offset="100%" stopColor="#E6C39B" />
+        </linearGradient>
+        <radialGradient id={`hb_bean1_${uid}`} cx="35%" cy="30%" r="70%">
+          <stop offset="0%" stopColor="#B87643" />
+          <stop offset="58%" stopColor="#75411D" />
+          <stop offset="100%" stopColor="#3B1D0B" />
+        </radialGradient>
+        <radialGradient id={`hb_bean2_${uid}`} cx="32%" cy="28%" r="72%">
+          <stop offset="0%" stopColor="#C88753" />
+          <stop offset="55%" stopColor="#804923" />
+          <stop offset="100%" stopColor="#42210C" />
+        </radialGradient>
+      </defs>
+
+      {/* Soft ambient contact shadow */}
+      <ellipse cx="122" cy="166" rx="74" ry="11" fill="rgba(0,0,0,0.28)" />
+
+      {/* Left oversized roasted Arabica bean */}
+      <g transform="translate(56 120) rotate(-26)">
+        <ellipse cx="0" cy="0" rx="26" ry="34" fill={`url(#hb_bean1_${uid})`} stroke="#2B1406" strokeWidth="2" />
+        <path
+          d="M-3 -29 C8 -10 -7 9 3 29"
+          stroke="#251004"
+          strokeWidth="4.2"
+          strokeLinecap="round"
+          fill="none"
+        />
+        <ellipse cx="-10" cy="-12" rx="5" ry="11" transform="rotate(-12 -10 -12)" fill="rgba(255,235,212,0.16)" />
+      </g>
+
+      {/* Center hero layered Iced Cold Brew */}
+      <path d="M138 14 L120 105" stroke="#F7DEC4" strokeWidth="5.5" strokeLinecap="round" />
+      <path
+        d="M84 44 L158 44 L145 152 C144 157 98 157 97 152 Z"
+        fill={`url(#hb_cup_${uid})`}
+        stroke="rgba(255,255,255,0.85)"
+        strokeWidth="2.4"
+      />
+      {/* Ice cubes inside brew */}
+      <rect
+        x="98"
+        y="60"
+        width="19"
+        height="17"
+        rx="4"
+        transform="rotate(-12 107 68)"
+        fill="rgba(255,255,255,0.28)"
+        stroke="rgba(255,255,255,0.55)"
+        strokeWidth="1.2"
+      />
+      <rect
+        x="123"
+        y="66"
+        width="18"
+        height="16"
+        rx="4"
+        transform="rotate(15 132 74)"
+        fill="rgba(255,255,255,0.24)"
+        stroke="rgba(255,255,255,0.48)"
+        strokeWidth="1.2"
+      />
+      {/* Rich milk swirl */}
+      <path
+        d="M91 112 Q109 98 126 114 T150 107 L145 151 C144 156 98 156 97 151 Z"
+        fill="#F8EADF"
+        opacity="0.94"
+      />
+      {/* Whipped espresso foam dome */}
+      <path
+        d="M81 44 C81 30 101 25 121 26 C141 25 161 30 161 44 C161 51 81 51 81 44 Z"
+        fill={`url(#hb_crema_${uid})`}
+      />
+      <circle cx="107" cy="35" r="2.2" fill="#6F4423" opacity="0.65" />
+      <circle cx="134" cy="37" r="2.5" fill="#6F4423" opacity="0.6" />
+
+      {/* Right tilted hero Arabica bean in foreground */}
+      <g transform="translate(174 128) rotate(32)">
+        <ellipse cx="0" cy="0" rx="22" ry="29" fill={`url(#hb_bean2_${uid})`} stroke="#2B1406" strokeWidth="2" />
+        <path
+          d="M2 -25 C-8 -8 7 8 -2 25"
+          stroke="#251004"
+          strokeWidth="3.8"
+          strokeLinecap="round"
+          fill="none"
+        />
+        <ellipse cx="-8" cy="-9" rx="4" ry="9" transform="rotate(-10 -8 -9)" fill="rgba(255,235,212,0.18)" />
+      </g>
+
+      {/* Small accent foreground roasted bean */}
+      <g transform="translate(154 156) rotate(-42)">
+        <ellipse cx="0" cy="0" rx="12" ry="16" fill={`url(#hb_bean1_${uid})`} stroke="#2B1406" strokeWidth="1.5" />
+        <path d="M0 -13 C4 -4 -4 4 0 13" stroke="#251004" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+      </g>
+    </svg>
+  );
+}

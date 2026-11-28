@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getOrderStatus, getSettings } from '../services/api';
+import { saveOrderToHistory } from '../services/orderHistory';
 import TokenTrackerCard from '../components/TokenTrackerCard';
 
 function TrackOrder() {
@@ -15,6 +16,7 @@ function TrackOrder() {
     Promise.all([getOrderStatus(orderId), getSettings().catch(() => null)])
       .then(([orderData, settingsData]) => {
         setOrder(orderData.order);
+        if (orderData?.order) saveOrderToHistory(orderData.order);
         if (settingsData?.cafe_name) setCafeName(settingsData.cafe_name);
       })
       .catch(() => setError('Order not found.'))

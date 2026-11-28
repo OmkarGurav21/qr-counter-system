@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Clock,
   ShoppingBag,
@@ -13,13 +13,21 @@ import {
   Check,
   ChefHat,
   SlidersHorizontal,
+  ReceiptText,
+  BellRing,
+  CheckCircle2,
+  RotateCcw,
+  RefreshCw,
 } from 'lucide-react';
-import { getMenu, getCartUpsells, createCheckout } from '../services/api';
-import { unlockAudio } from '../services/sound';
+import { getMenu, getCartUpsells, createCheckout, getOrderStatus } from '../services/api';
+import { subscribeRoom } from '../services/realtime';
+import { unlockAudio, playSoundForOrderStatus } from '../services/sound';
+import { getOrderHistory, saveOrderToHistory } from '../services/orderHistory';
 import PaymentModal from '../components/PaymentModal';
 import TokenTrackerCard from '../components/TokenTrackerCard';
 import {
   CafeItemArtwork,
+  HeroCoffeeShowcaseArtwork,
   getCategoryIcon,
   getItemCustomOptions,
 } from '../components/CafeArtwork';
@@ -59,9 +67,38 @@ function Menu() {
   const [submitting, setSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState(null);
 
-  // Active payment & post-payment token state
+  // Active payment & post-payment token state + local order history
   const [checkoutSession, setCheckoutSession] = useState(null);
   const [completedOrder, setCompletedOrder] = useState(null);
+  const [recentOrders, setRecentOrders] = useState(() => getOrderHistory());
+  const [ordersDrawerOpen, setOrdersDrawerOpen] = useState(false);
+  const [refreshingOrders, setRefreshingOrders] = useState(false);
+  const lastKnownStatusesRef = useRef({});
+
+  const syncSavedOrders = async (ordersList = getOrderHistory()) => {
+    if (!ordersList || ordersList.length === 0) {
+      setRecentOrders([]);
+      return;
+    }
+    try {
+      setRefreshingOrders(true);
+      const targets = ordersList.slice(0, 8);
+      const results = await Promise.allSettled(
+        targets.map((o) => getOrderStatus(o.id))
+      );
+      let updatedList = ordersList;
+      results.forEach((res) => {
+        if (res.status === 'fulfilled' && res.value?.order) {
+          const fresh = res.value.order;
+          lastKnownStatusesRef.current[fresh.id] = fresh.status;
+          updatedList = saveOrderToHistory(fresh);
+        }
+      });
+      setRecentOrders(updatedList);
+    } finally {
+      setRefreshingOrders(false);
+    }
+  };
 
   useEffect(() => {
     try {
@@ -71,7 +108,15 @@ function Menu() {
     } catch {
       // Ignore storage errors
     }
+    const stored = getOrderHistory();
+    stored.forEach((o) => {
+      lastKnownStatusesRef.current[o.id] = o.status;
+    });
+    setRecentOrders(stored);
     fetchMenu();
+    if (stored.length > 0) {
+      syncSavedOrders(stored);
+    }
   }, []);
 
   const fetchMenu = async () => {
@@ -100,15 +145,50 @@ function Menu() {
     [cartItems]
   );
 
-  // Featured hero item inside the Crevio studio arch
-  const heroItem = useMemo(() => {
-    if (menuItems.length === 0) return null;
-    return (
-      menuItems.find((i) => i.name.toLowerCase().includes('vietnamese')) ||
-      menuItems.find((i) => i.name.toLowerCase().includes('filter coffee')) ||
-      menuItems[0]
+  const activeOrders = useMemo(
+    () => recentOrders.filter((o) => o.status !== 'completed'),
+    [recentOrders]
+  );
+
+  // Live WebSocket sync for any active orders while browsing /menu
+  const activeOrderIdsKey = activeOrders.map((o) => o.id).join(',');
+  useEffect(() => {
+    if (!activeOrderIdsKey || completedOrder) return;
+    const ids = activeOrderIdsKey.split(',').filter(Boolean);
+    const unsubs = ids.map((id) =>
+      subscribeRoom(`order:${id}`, {
+        events: {
+          'order-updated': (updated) => {
+            if (!updated || !updated.id) return;
+            const prevStatus = lastKnownStatusesRef.current[updated.id];
+            if (updated.status && updated.status !== prevStatus) {
+              lastKnownStatusesRef.current[updated.id] = updated.status;
+              playSoundForOrderStatus(updated.status);
+            }
+            const nextList = saveOrderToHistory(updated);
+            setRecentOrders(nextList);
+          },
+          'whatsapp-dispatched': (log) => {
+            if (!log || !log.order_id) return;
+            setRecentOrders((prev) =>
+              prev.map((o) => {
+                if (String(o.id) !== String(log.order_id)) return o;
+                const nextOrder = {
+                  ...o,
+                  whatsappLogs: [...(o.whatsappLogs || []).filter((l) => l.id !== log.id), log],
+                };
+                saveOrderToHistory(nextOrder);
+                return nextOrder;
+              })
+            );
+          },
+        },
+      })
     );
-  }, [menuItems]);
+    return () => {
+      unsubs.forEach((fn) => typeof fn === 'function' && fn());
+    };
+  }, [activeOrderIdsKey, Boolean(completedOrder)]);
 
   // Fetch AI-paired cart upsells whenever cart changes & checkout is open
   useEffect(() => {
@@ -256,12 +336,57 @@ function Menu() {
     setCart({});
     setItemCustomizations({});
     setNotes('');
+    if (order?.id) {
+      lastKnownStatusesRef.current[order.id] = order.status;
+      setRecentOrders(saveOrderToHistory(order));
+    }
     setCompletedOrder(order);
   };
 
   const handleNewOrder = () => {
     setCompletedOrder(null);
+    const stored = getOrderHistory();
+    setRecentOrders(stored);
     fetchMenu();
+    if (stored.length > 0) {
+      syncSavedOrders(stored);
+    }
+  };
+
+  const handleOpenOrderPass = async (order) => {
+    setOrdersDrawerOpen(false);
+    setCompletedOrder(order);
+    try {
+      const fresh = await getOrderStatus(order.id);
+      if (fresh?.order) {
+        setRecentOrders(saveOrderToHistory(fresh.order));
+        setCompletedOrder(fresh.order);
+      }
+    } catch {
+      // Fallback cleanly to cached order object
+    }
+  };
+
+  const handleReorderItems = (order) => {
+    if (!order?.items?.length) return;
+    setCart((prev) => {
+      const next = { ...prev };
+      order.items.forEach((orderedItem) => {
+        const menuMatch = menuItems.find(
+          (m) =>
+            String(m.id) === String(orderedItem.menu_item_id) ||
+            m.name.toLowerCase() === (orderedItem.name || '').toLowerCase()
+        );
+        if (menuMatch && menuMatch.active !== false) {
+          next[menuMatch.id] = {
+            ...menuMatch,
+            qty: (next[menuMatch.id]?.qty || 0) + (orderedItem.qty || 1),
+          };
+        }
+      });
+      return next;
+    });
+    setOrdersDrawerOpen(false);
   };
 
   if (completedOrder) {
@@ -322,8 +447,8 @@ function Menu() {
         </svg>
 
         <div className="max-w-2xl mx-auto px-4 relative z-10">
-          {/* Top Brand & Live Queue ETA Axis */}
-          <div className="flex items-start justify-between gap-3">
+          {/* Top Brand, Orders Button & Live Queue ETA Axis */}
+          <div className="flex items-start justify-between gap-2.5">
             <div className="min-w-0">
               <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5E5247] whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 pulse-dot shrink-0" />
@@ -335,80 +460,145 @@ function Menu() {
               <p className="text-xs font-medium text-[#5E5247] mt-0.5">{cafe.tagline}</p>
             </div>
 
-            <div className="shrink-0 bg-white/85 backdrop-blur-md border border-white rounded-2xl px-3.5 py-2 shadow-sm text-right">
-              <div className="inline-flex items-center justify-end gap-1.5 font-mono text-xs font-bold text-[#17171A] font-tabular">
-                <Clock className="w-3.5 h-3.5 text-[#8D5B32]" />
-                <span>~{eta.estimatedMinutes} min</span>
+            <div className="shrink-0 flex flex-col items-end gap-1.5">
+              <div className="bg-white/85 backdrop-blur-md border border-white rounded-2xl px-3 py-1.5 shadow-sm text-right">
+                <div className="inline-flex items-center justify-end gap-1.5 font-mono text-xs font-bold text-[#17171A] font-tabular">
+                  <Clock className="w-3.5 h-3.5 text-[#8D5B32]" />
+                  <span>~{eta.estimatedMinutes} min</span>
+                </div>
+                <p className="text-[11px] font-medium text-[#6B6F76]">
+                  {eta.ordersAhead === 0
+                    ? 'No wait · Open'
+                    : `${eta.ordersAhead} ahead · ${eta.loadLabel}`}
+                </p>
               </div>
-              <p className="text-[11px] font-medium text-[#6B6F76] mt-0.5">
-                {eta.ordersAhead === 0
-                  ? 'Ready now · No wait'
-                  : `${eta.ordersAhead} ahead · ${eta.loadLabel}`}
-              </p>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOrdersDrawerOpen(true);
+                  syncSavedOrders();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#17171A] hover:bg-[#2A2A30] text-white px-3 py-1.5 text-[11px] font-semibold shadow-sm transition"
+              >
+                <ReceiptText className="w-3.5 h-3.5 text-[#F7DEC4]" />
+                <span>
+                  {activeOrders.length > 0
+                    ? `Orders · ${activeOrders.length} Live`
+                    : recentOrders.length > 0
+                    ? `Orders (${recentOrders.length})`
+                    : 'My Orders'}
+                </span>
+                {activeOrders.length > 0 && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 pulse-dot" />
+                )}
+              </button>
             </div>
           </div>
 
-          {/* Signature Crevio Arched Drink Highlight */}
-          {heroItem && (
-            <div className="mt-5 relative rounded-[28px] bg-white/45 backdrop-blur-md border border-white/75 px-5 py-4 flex items-center justify-between gap-4 shadow-sm overflow-hidden">
-              {/* Oversized watermark typography behind artwork */}
-              <span
-                className="pointer-events-none select-none font-display font-extrabold text-[44px] sm:text-[54px] tracking-[-0.04em] text-white/55 leading-none absolute right-2 -bottom-2 uppercase"
-                aria-hidden="true"
-              >
-                {heroItem.category?.split(' ')[0] || 'BREW'}
-              </span>
-
-              <div className="min-w-0 flex-1 relative z-10">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#7A512E] bg-[#F7DEC4] px-2.5 py-1 rounded-full font-semibold">
-                  <Sparkles className="w-3 h-3" />
-                  Counter Signature
-                </span>
-                <h2 className="font-display font-bold text-xl sm:text-2xl tracking-[-0.025em] text-[#17171A] mt-2 leading-tight">
-                  {heroItem.name.split(' ').slice(0, -1).join(' ')}{' '}
-                  <span className="font-serif italic font-semibold text-[#7A512E]">
-                    {heroItem.name.split(' ').slice(-1)[0]}
-                  </span>
-                </h2>
-                <p className="text-xs text-[#5E5247] mt-1 line-clamp-1">
-                  {heroItem.description}
-                </p>
-                <div className="mt-3 flex items-center gap-2 flex-wrap">
-                  <span className="font-mono font-bold text-base text-[#17171A] font-tabular">
-                    ₹{Number(heroItem.price).toFixed(0)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => openCustomizeSheet(heroItem)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/90 hover:bg-white text-[#17171A] border border-[#E5DDD1] text-xs font-semibold transition"
-                  >
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#7A512E]" />
-                    Customize
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => addItem(heroItem)}
-                    className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#17171A] hover:bg-[#2B2B31] text-white text-xs font-semibold shadow-sm transition active:scale-95"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Quick Add{cart[heroItem.id]?.qty ? ` (${cart[heroItem.id].qty})` : ''}
-                  </button>
-                </div>
-              </div>
-
-              {/* Studio Arch Backdrop for Signature Illustration */}
-              <div className="shrink-0 w-24 h-28 sm:w-28 sm:h-32 rounded-t-full rounded-b-2xl bg-gradient-to-b from-[#FFFFFF]/80 to-[#F7DEC4]/90 border border-white flex items-center justify-center relative z-10 shadow-inner">
-                <CafeItemArtwork item={heroItem} size="drawer" className="float-gentle" />
-              </div>
+          {/* PHICAFE-STYLE BIG POP-OUT ARTWORK + EDITORIAL WELCOME BOX */}
+          <div className="mt-12 sm:mt-14 relative rounded-[30px] bg-gradient-to-b from-[#24201D] to-[#17171A] text-white border border-white/10 px-6 pb-6 pt-1 shadow-crevio text-center overflow-visible">
+            {/* Giant Brew & Beans Illustration breaking above top border */}
+            <div className="-mt-14 sm:-mt-16 flex justify-center relative z-20 pointer-events-none">
+              <HeroCoffeeShowcaseArtwork className="float-gentle" />
             </div>
-          )}
+
+            <div className="relative z-10 -mt-1 space-y-1.5">
+              <span className="inline-block font-mono text-[10px] uppercase tracking-[0.22em] text-[#F7DEC4]">
+                Welcome to {cafe.cafe_name}
+              </span>
+              <h2 className="font-display font-bold text-xl sm:text-2xl tracking-[-0.025em] text-white leading-tight">
+                Crafted fresh,{' '}
+                <span className="font-serif italic font-semibold text-[#F7DEC4]">
+                  poured every cup.
+                </span>
+              </h2>
+              <p className="text-xs text-stone-300 max-w-sm mx-auto leading-relaxed">
+                Order at your pace, follow live kitchen prep, and pick up when your token chimes.
+              </p>
+            </div>
+          </div>
         </div>
       </header>
 
       {/* OVERLAPPING CRISP WHITE STUDIO SHEET */}
       <div className="relative z-10 -mt-6 rounded-t-[32px] bg-[#FFFFFF] border-t border-white shadow-sheet min-h-[60vh]">
-        <div className="max-w-2xl mx-auto px-4 pt-5 pb-6 space-y-5">
-          {/* Returning Guest Quick Welcome Pill (Crevio "Welcome back" rhythm) */}
+        <div className="max-w-2xl mx-auto px-4 pt-5 pb-6 space-y-4">
+          {/* Live Active Orders Strip — keeps previous & concurrent orders immediately accessible */}
+          {activeOrders.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-1">
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8D5B32] font-semibold">
+                  Your Live Orders ({activeOrders.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrdersDrawerOpen(true);
+                    syncSavedOrders();
+                  }}
+                  className="text-[11px] font-semibold text-[#17171A] underline underline-offset-2"
+                >
+                  All Orders ({recentOrders.length})
+                </button>
+              </div>
+              <div className="flex gap-2.5 overflow-x-auto hide-scrollbar pb-0.5">
+                {activeOrders.map((ord) => {
+                  const isReady = ord.status === 'ready';
+                  const isPreparing = ord.status === 'preparing';
+                  return (
+                    <button
+                      key={ord.id}
+                      type="button"
+                      onClick={() => handleOpenOrderPass(ord)}
+                      className={`shrink-0 min-w-[230px] flex-1 rounded-2xl p-3 border text-left transition flex items-center justify-between gap-3 ${
+                        isReady
+                          ? 'bg-[#E5F7EC] border-[#A7DFBE] text-[#0E2E1C]'
+                          : 'bg-[#FCF1E4] border-[#F0D3B5] text-[#17171A]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            isReady ? 'bg-emerald-600 text-white' : 'bg-[#17171A] text-[#F7DEC4]'
+                          }`}
+                        >
+                          {isReady ? (
+                            <BellRing className="w-4 h-4" />
+                          ) : isPreparing ? (
+                            <ChefHat className="w-4 h-4" />
+                          ) : (
+                            <Clock className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-bold text-sm">
+                              #{ord.token_no || ord.id}
+                            </span>
+                            <span className="text-[11px] font-bold uppercase tracking-wide truncate">
+                              {isReady
+                                ? 'Ready at Counter'
+                                : isPreparing
+                                ? 'Being Crafted'
+                                : 'Paid & Queued'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] opacity-80 truncate">
+                            {(ord.items || []).map((i) => `${i.qty}× ${i.name}`).join(', ') ||
+                              `₹${Number(ord.total_amount || 0).toFixed(0)}`}
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 shrink-0 opacity-70" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Returning Guest Quick Welcome Pill */}
           {customerName && (
             <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#FAF7F2] border border-[#EAE5DC] px-4 py-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -420,7 +610,7 @@ function Menu() {
                     Welcome back, {customerName}
                   </p>
                   <p className="text-[11px] font-mono text-[#7B7E87] truncate">
-                    WhatsApp alerts ready {whatsappNumber ? `· +${whatsappNumber}` : ''}
+                    {whatsappNumber ? `+${whatsappNumber}` : 'Express checkout saved'}
                   </p>
                 </div>
               </div>
@@ -955,6 +1145,162 @@ function Menu() {
                 {!submitting && <ArrowRight className="w-4 h-4 text-[#F7DEC4]" />}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MY ORDERS & LIVE STATUS DRAWER */}
+      {ordersDrawerOpen && (
+        <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center">
+          <div className="bg-white w-full sm:max-w-lg max-h-[88vh] overflow-y-auto hide-scrollbar rounded-t-[32px] sm:rounded-[32px] shadow-2xl">
+            <div className="sticky top-0 bg-white/95 backdrop-blur border-b border-[#EAE5DC] px-6 py-4 flex items-center justify-between z-10">
+              <div>
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8D5B32]">
+                  Live Token History
+                </span>
+                <h2 className="font-display font-bold text-lg text-[#17171A]">
+                  Your Counter Orders
+                </h2>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => syncSavedOrders()}
+                  disabled={refreshingOrders}
+                  className="w-9 h-9 rounded-full bg-[#F6F5F1] hover:bg-[#EFECE3] flex items-center justify-center text-[#17171A]"
+                  aria-label="Refresh order statuses"
+                >
+                  <RefreshCw className={`w-4 h-4 ${refreshingOrders ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrdersDrawerOpen(false)}
+                  className="w-9 h-9 rounded-full bg-[#F6F5F1] hover:bg-[#EFECE3] flex items-center justify-center text-[#17171A]"
+                  aria-label="Close orders drawer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-3">
+              {recentOrders.length === 0 ? (
+                <div className="rounded-3xl bg-[#FAF7F2] border border-[#EAE5DC] p-8 text-center space-y-2">
+                  <ReceiptText className="w-8 h-8 text-[#8D5B32] mx-auto" />
+                  <p className="font-display font-bold text-base text-[#17171A]">
+                    No orders on this phone yet
+                  </p>
+                  <p className="text-xs text-[#6E717A]">
+                    Once you pay for an order, your live Token # and past receipts stay right here even when starting a new order.
+                  </p>
+                </div>
+              ) : (
+                recentOrders.map((ord) => {
+                  const isReady = ord.status === 'ready';
+                  const isPreparing = ord.status === 'preparing';
+                  const isCompleted = ord.status === 'completed';
+                  const orderTime = ord.paid_at || ord.created_at;
+                  const timeLabel = orderTime
+                    ? new Date(orderTime).toLocaleTimeString('en-IN', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '';
+
+                  return (
+                    <div
+                      key={ord.id}
+                      className={`rounded-3xl border p-4 space-y-3 transition ${
+                        isReady
+                          ? 'bg-[#EEFBF3] border-[#A7DFBE]'
+                          : isCompleted
+                          ? 'bg-[#FAF7F2] border-[#EAE5DC]'
+                          : 'bg-white border-[#E5DEC9] shadow-sm'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-display font-extrabold text-xl text-[#17171A] font-tabular">
+                              #{ord.token_no || ord.id}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.12em] px-2.5 py-0.5 rounded-full font-bold ${
+                                isReady
+                                  ? 'bg-emerald-600 text-white'
+                                  : isPreparing
+                                  ? 'bg-amber-300 text-[#17171A]'
+                                  : isCompleted
+                                  ? 'bg-[#EFECE3] text-[#5E5247]'
+                                  : 'bg-[#17171A] text-[#F7DEC4]'
+                              }`}
+                            >
+                              {isReady ? (
+                                <BellRing className="w-3 h-3" />
+                              ) : isPreparing ? (
+                                <ChefHat className="w-3 h-3" />
+                              ) : isCompleted ? (
+                                <CheckCircle2 className="w-3 h-3" />
+                              ) : (
+                                <Clock className="w-3 h-3" />
+                              )}
+                              {isReady
+                                ? 'Ready at Counter'
+                                : isPreparing
+                                ? 'Being Crafted'
+                                : isCompleted
+                                ? 'Collected'
+                                : 'Paid & Queued'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-mono text-[#7B7E87] mt-1">
+                            {ord.customer_name} {timeLabel ? `· ${timeLabel}` : ''}
+                          </p>
+                        </div>
+                        <span className="font-mono font-bold text-base text-[#17171A] font-tabular">
+                          ₹{Number(ord.total_amount || 0).toFixed(0)}
+                        </span>
+                      </div>
+
+                      <div className="text-xs text-[#4B4D54] space-y-1">
+                        {(ord.items || []).map((item, idx) => (
+                          <div key={idx} className="flex justify-between gap-2">
+                            <span className="truncate">
+                              <strong className="font-mono text-[#8D5B32] mr-1">
+                                {item.qty}×
+                              </strong>
+                              {item.name}
+                            </span>
+                            <span className="font-mono text-[#7B7E87] shrink-0 font-tabular">
+                              ₹{(Number(item.price || 0) * item.qty).toFixed(0)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenOrderPass(ord)}
+                          className="flex-1 py-2.5 rounded-full bg-[#17171A] hover:bg-[#2A2A30] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                        >
+                          <span>{isCompleted ? 'View Receipt' : 'View Live Pass'}</span>
+                          <ArrowRight className="w-3.5 h-3.5 text-[#F7DEC4]" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleReorderItems(ord)}
+                          className="px-4 py-2.5 rounded-full bg-[#FAF7F2] hover:bg-[#EFECE3] border border-[#E5DEC9] text-[#17171A] text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 text-[#8D5B32]" />
+                          <span>Reorder</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { subscribeRoom } from '../services/realtime';
+import { saveOrderToHistory } from '../services/orderHistory';
 import {
   installAutoUnlock,
   unlockAudio,
@@ -18,6 +19,7 @@ import {
   Sparkles,
   Volume2,
   VolumeX,
+  ArrowLeft,
 } from 'lucide-react';
 
 const STATUS_STEPS = [
@@ -51,10 +53,14 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
   useEffect(() => {
     setOrder(initialOrder);
     lastStatusRef.current = initialOrder?.status;
+    if (initialOrder?.id) {
+      saveOrderToHistory(initialOrder);
+    }
   }, [initialOrder?.id]);
 
   useEffect(() => {
     if (!order?.id) return;
+    saveOrderToHistory(order);
     return subscribeRoom(`order:${order.id}`, {
       events: {
         'order-updated': (updated) => {
@@ -66,15 +72,20 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
                 playSoundForOrderStatus(updated.status);
               }
             }
+            saveOrderToHistory(updated);
             setOrder(updated);
           }
         },
         'whatsapp-dispatched': (log) => {
           if (log && log.order_id === order.id) {
-            setOrder((prev) => ({
-              ...prev,
-              whatsappLogs: [...(prev.whatsappLogs || []).filter((l) => l.id !== log.id), log],
-            }));
+            setOrder((prev) => {
+              const next = {
+                ...prev,
+                whatsappLogs: [...(prev.whatsappLogs || []).filter((l) => l.id !== log.id), log],
+              };
+              saveOrderToHistory(next);
+              return next;
+            });
           }
         },
       },
@@ -129,9 +140,20 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
             </svg>
 
             <div className="relative z-10 flex items-center justify-between gap-2 mb-4">
-              <p className="font-mono text-[10px] uppercase tracking-[0.16em] opacity-80 truncate text-left">
-                {cafeName}
-              </p>
+              {onNewOrder ? (
+                <button
+                  type="button"
+                  onClick={onNewOrder}
+                  className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold bg-white/75 hover:bg-white text-[#17171A] border border-white transition shrink-0"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Menu &amp; Orders</span>
+                </button>
+              ) : (
+                <p className="font-mono text-[10px] uppercase tracking-[0.16em] opacity-80 truncate text-left">
+                  {cafeName}
+                </p>
+              )}
               <button
                 type="button"
                 onClick={async () => {
