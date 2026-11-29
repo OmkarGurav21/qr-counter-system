@@ -22,12 +22,16 @@ function getWhatsAppMode() {
   const hasMeta = Boolean(
     process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN
   );
+  const hasN8n = Boolean(process.env.N8N_WHATSAPP_WEBHOOK_URL);
 
   if (configured === 'sandbox') return 'sandbox';
+  if (configured === 'n8n') return hasN8n ? 'n8n' : 'sandbox';
   if (configured === 'meta') {
     return hasMeta ? 'meta' : 'sandbox';
   }
-  return hasMeta ? 'meta' : 'sandbox';
+  if (hasMeta) return 'meta';
+  if (hasN8n) return 'n8n';
+  return 'sandbox';
 }
 
 function buildReceiptMessage({ cafeName, order }) {
@@ -113,6 +117,30 @@ async function sendMetaCloudText({ toDigits, body, templateName, templateParams 
   return data?.messages?.[0]?.id || null;
 }
 
+async function sendViaN8nWebhook({ orderId, toDigits, messageType, body, templateName, templateParams }) {
+  const webhookUrl = process.env.N8N_WHATSAPP_WEBHOOK_URL;
+  const response = await fetch(webhookUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source: 'qr-counter-system',
+      orderId,
+      recipient: toDigits,
+      messageType,
+      body,
+      templateName: templateName || null,
+      templateParams,
+    }),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.message || `n8n webhook HTTP ${response.status}`);
+  }
+
+  return data?.messages?.[0]?.id || data?.executionId || `n8n_${Date.now()}`;
+}
+
 async function dispatchWhatsApp({
   orderId = null,
   recipient,
@@ -144,6 +172,24 @@ async function dispatchWhatsApp({
       deliveryStatus = 'failed';
       errorDetail = err.message;
       console.error(`WhatsApp Meta delivery error (${messageType}):`, err.message);
+    }
+  } else if (mode === 'n8n' && toDigits) {
+    provider = 'n8n';
+    try {
+      const msgId = await sendViaN8nWebhook({
+        orderId,
+        toDigits,
+        messageType,
+        body,
+        templateName,
+        templateParams,
+      });
+      deliveryStatus = 'sent';
+      providerMessageId = msgId;
+    } catch (err) {
+      deliveryStatus = 'failed';
+      errorDetail = err.message;
+      console.error(`WhatsApp n8n webhook error (${messageType}):`, err.message);
     }
   }
 
