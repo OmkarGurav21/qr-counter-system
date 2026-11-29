@@ -110,7 +110,7 @@ function Menu() {
     const endY = e.changedTouches[0].clientY;
     const diffX = endX - touchStartXRef.current;
     const diffY = endY - touchStartYRef.current;
-    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 35) {
+    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 24) {
       if (diffX < 0) {
         setActiveDeckIdx((prev) => (prev + 1) % 3);
       } else {
@@ -822,8 +822,8 @@ function Menu() {
                 const transform = isCenter
                   ? 'translate3d(0%, 0px, 34px) rotateY(0deg) rotateZ(0deg) scale(1)'
                   : offset < 0
-                  ? 'translate3d(-58%, 12px, -45px) rotateY(16deg) rotateZ(-6deg) scale(0.88)'
-                  : 'translate3d(58%, 12px, -45px) rotateY(-16deg) rotateZ(6deg) scale(0.88)';
+                  ? 'translate3d(-54%, 12px, -45px) rotateY(16deg) rotateZ(-6deg) scale(0.88)'
+                  : 'translate3d(54%, 12px, -45px) rotateY(-16deg) rotateZ(6deg) scale(0.88)';
 
                 return (
                   <button
