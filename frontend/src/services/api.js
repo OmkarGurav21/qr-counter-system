@@ -63,5 +63,11 @@ export const updateSettings = async (payload) =>
   (await api.put('/settings', payload)).data;
 export const getCounterQr = async (url) =>
   (await api.get('/settings/qr', { params: { url } })).data;
+export const getWhatsAppWebStatus = async () =>
+  (await api.get('/settings/whatsapp-web')).data;
+export const connectWhatsAppWeb = async (forceNew = false) =>
+  (await api.post('/settings/whatsapp-web/connect', { forceNew })).data;
+export const disconnectWhatsAppWeb = async () =>
+  (await api.post('/settings/whatsapp-web/disconnect')).data;
 
 export default api;

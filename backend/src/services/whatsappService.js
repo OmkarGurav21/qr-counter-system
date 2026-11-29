@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { getBridgeStatus, sendViaWebBridge } = require('./whatsappWebBridge');
 
 function normalizeWhatsAppNumber(raw) {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -23,14 +24,17 @@ function getWhatsAppMode() {
     process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN
   );
   const hasN8n = Boolean(process.env.N8N_WHATSAPP_WEBHOOK_URL);
+  const hasWeb = getBridgeStatus().connected;
 
   if (configured === 'sandbox') return 'sandbox';
+  if (configured === 'web') return hasWeb ? 'web' : 'sandbox';
   if (configured === 'n8n') return hasN8n ? 'n8n' : 'sandbox';
   if (configured === 'meta') {
     return hasMeta ? 'meta' : 'sandbox';
   }
   if (hasMeta) return 'meta';
   if (hasN8n) return 'n8n';
+  if (hasWeb) return 'web';
   return 'sandbox';
 }
 
@@ -190,6 +194,17 @@ async function dispatchWhatsApp({
       deliveryStatus = 'failed';
       errorDetail = err.message;
       console.error(`WhatsApp n8n webhook error (${messageType}):`, err.message);
+    }
+  } else if (mode === 'web' && toDigits) {
+    provider = 'whatsapp_web';
+    try {
+      const msgId = await sendViaWebBridge({ toDigits, body });
+      deliveryStatus = 'sent';
+      providerMessageId = msgId;
+    } catch (err) {
+      deliveryStatus = 'failed';
+      errorDetail = err.message;
+      console.error(`WhatsApp Web bridge error (${messageType}):`, err.message);
     }
   }
 

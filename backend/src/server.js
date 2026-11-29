@@ -8,6 +8,7 @@ require('dotenv').config();
 
 const db = require('./config/db');
 const { ensureSchema } = require('./config/initDb');
+const { initBridgeOnStartup } = require('./services/whatsappWebBridge');
 const menuRoutes = require('./routes/menu');
 const orderRoutes = require('./routes/orders');
 const aiRoutes = require('./routes/ai');
@@ -85,6 +86,7 @@ const PORT = Number(process.env.PORT || 3000);
 
 async function startServer() {
   await ensureSchema({ seed: true });
+  initBridgeOnStartup();
   const dialect = await db.getDialect();
   server.listen(PORT, () => {
     console.log(`QR Counter System backend running on port ${PORT} (${dialect})`);

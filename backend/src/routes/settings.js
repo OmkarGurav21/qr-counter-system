@@ -4,6 +4,11 @@ const router = express.Router();
 const db = require('../config/db');
 const { getPaymentMode } = require('../services/paymentService');
 const { getWhatsAppMode } = require('../services/whatsappService');
+const {
+  getBridgeStatus,
+  startWhatsAppBridge,
+  disconnectWhatsAppBridge,
+} = require('../services/whatsappWebBridge');
 
 function resolvePublicMenuUrl(req) {
   if (process.env.APP_PUBLIC_URL) {
@@ -102,6 +107,34 @@ router.get('/qr', async (req, res) => {
   } catch (err) {
     console.error('Error generating QR code:', err);
     res.status(500).json({ error: 'Failed to generate QR code' });
+  }
+});
+
+// GET /api/settings/whatsapp-web - Embedded WhatsApp Web bridge status & QR
+router.get('/whatsapp-web', (req, res) => {
+  res.json(getBridgeStatus());
+});
+
+// POST /api/settings/whatsapp-web/connect - Start/restart embedded WhatsApp Web QR session
+router.post('/whatsapp-web/connect', async (req, res) => {
+  try {
+    const forceNew = Boolean(req.body?.forceNew);
+    await startWhatsAppBridge({ forceNew });
+    res.json(getBridgeStatus());
+  } catch (err) {
+    console.error('WhatsApp Web connect error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/settings/whatsapp-web/disconnect - Logout embedded WhatsApp Web session
+router.post('/whatsapp-web/disconnect', async (req, res) => {
+  try {
+    await disconnectWhatsAppBridge();
+    res.json(getBridgeStatus());
+  } catch (err) {
+    console.error('WhatsApp Web disconnect error:', err);
+    res.status(500).json({ error: err.message });
   }
 });
 

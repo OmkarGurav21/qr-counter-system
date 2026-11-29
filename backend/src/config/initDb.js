@@ -184,6 +184,12 @@ async function ensureSchema({ seed = true } = {}) {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
 
+      CREATE TABLE IF NOT EXISTS whatsapp_auth_state (
+        key_id VARCHAR(200) PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+
       CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_date_token ON orders(order_date, token_no);
     `);
   } else {
@@ -260,6 +266,12 @@ async function ensureSchema({ seed = true } = {}) {
         summary_json TEXT NOT NULL,
         whatsapp_text TEXT NOT NULL,
         created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS whatsapp_auth_state (
+        key_id TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
       );
 
       CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_date_token ON orders(order_date, token_no);

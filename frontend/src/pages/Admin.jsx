@@ -34,6 +34,9 @@ import {
   getSettings,
   updateSettings,
   getWhatsAppLogs,
+  getWhatsAppWebStatus,
+  connectWhatsAppWeb,
+  disconnectWhatsAppWeb,
 } from '../services/api';
 import { subscribeRoom } from '../services/realtime';
 
@@ -97,6 +100,14 @@ function Admin() {
   const [sendingDigest, setSendingDigest] = useState(false);
   const [digestSentMsg, setDigestSentMsg] = useState('');
   const [whatsappLogs, setWhatsappLogs] = useState([]);
+  const [waWebStatus, setWaWebStatus] = useState({
+    state: 'disconnected',
+    connected: false,
+    user: null,
+    qrDataUrl: null,
+    lastError: null,
+  });
+  const [waConnecting, setWaConnecting] = useState(false);
 
   useEffect(() => {
     loadInitialData();
@@ -110,20 +121,35 @@ function Admin() {
     });
   }, []);
 
+  useEffect(() => {
+    if (waWebStatus.state !== 'connecting' && waWebStatus.state !== 'qr') return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const status = await getWhatsAppWebStatus();
+        setWaWebStatus(status);
+      } catch {
+        // ignore transient poll errors
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [waWebStatus.state]);
+
   const loadInitialData = async () => {
     try {
       setLoading(true);
-      const [menuRes, aiRes, settingsRes, logsRes] = await Promise.all([
+      const [menuRes, aiRes, settingsRes, logsRes, waRes] = await Promise.all([
         getAllMenu(),
         getAiStatus(),
         getSettings(),
         getWhatsAppLogs(),
+        getWhatsAppWebStatus().catch(() => null),
       ]);
       setItems(menuRes);
       setAiStatus(aiRes);
       setSettings(settingsRes);
       setQrTargetUrl(`${window.location.origin}/menu`);
       setWhatsappLogs(logsRes);
+      if (waRes) setWaWebStatus(waRes);
     } catch (err) {
       console.error('Admin load error:', err);
     } finally {
@@ -1051,6 +1077,91 @@ function Admin() {
                 </div>
               </>
             )}
+
+            {/* Embedded WhatsApp Web QR Link */}
+            <div className="bg-white rounded-3xl border border-stone-200 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <MessageCircle className="w-5 h-5 text-emerald-600" />
+                  <h3 className="font-display font-bold text-base">
+                    WhatsApp Web Sender
+                  </h3>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold ${
+                      waWebStatus.connected
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : waWebStatus.state === 'qr' || waWebStatus.state === 'connecting'
+                        ? 'bg-amber-100 text-amber-700'
+                        : 'bg-stone-100 text-stone-600'
+                    }`}
+                  >
+                    {waWebStatus.connected
+                      ? 'LINKED'
+                      : waWebStatus.state === 'qr'
+                      ? 'SCAN QR'
+                      : waWebStatus.state === 'connecting'
+                      ? 'CONNECTING'
+                      : 'NOT LINKED'}
+                  </span>
+                </div>
+                <p className="text-xs text-stone-500">
+                  {waWebStatus.connected
+                    ? `Connected as ${waWebStatus.user}. Customer receipts & ready alerts are sent live.`
+                    : 'Link your WhatsApp number by scanning a QR code (persisted in database).'}
+                </p>
+                {waWebStatus.lastError && (
+                  <p className="text-xs text-rose-600">{waWebStatus.lastError}</p>
+                )}
+              </div>
+
+              <div className="flex flex-col items-start sm:items-end gap-3">
+                {waWebStatus.qrDataUrl && !waWebStatus.connected && (
+                  <img
+                    src={waWebStatus.qrDataUrl}
+                    alt="WhatsApp Link QR"
+                    className="w-44 h-44 rounded-2xl border border-stone-200 bg-white p-2"
+                  />
+                )}
+                <div className="flex items-center gap-2">
+                  {waWebStatus.connected ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setWaConnecting(true);
+                        try {
+                          const s = await disconnectWhatsAppWeb();
+                          setWaWebStatus(s);
+                        } finally {
+                          setWaConnecting(false);
+                        }
+                      }}
+                      disabled={waConnecting}
+                      className="px-4 py-2 rounded-xl text-xs font-semibold border border-rose-200 text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                    >
+                      Disconnect WhatsApp
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setWaConnecting(true);
+                        try {
+                          const s = await connectWhatsAppWeb(waWebStatus.state === 'closed');
+                          setWaWebStatus(s);
+                        } finally {
+                          setWaConnecting(false);
+                        }
+                      }}
+                      disabled={waConnecting}
+                      className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-1.5"
+                    >
+                      {waConnecting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      {waWebStatus.qrDataUrl ? 'Refresh QR' : 'Link WhatsApp (Show QR)'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
 
             {/* Live WhatsApp Outbox Log */}
             <div className="bg-white rounded-3xl border border-stone-200 overflow-hidden">
