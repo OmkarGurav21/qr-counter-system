@@ -118,9 +118,13 @@ function getPaymentMode(env) {
 function getWhatsAppMode(env) {
   const configured = (env.WHATSAPP_MODE || 'auto').toLowerCase();
   const hasMeta = Boolean(env.WHATSAPP_PHONE_NUMBER_ID && env.WHATSAPP_ACCESS_TOKEN);
+  const hasN8n = Boolean(env.N8N_WHATSAPP_WEBHOOK_URL);
   if (configured === 'sandbox') return 'sandbox';
+  if (configured === 'n8n') return hasN8n ? 'n8n' : 'sandbox';
   if (configured === 'meta') return hasMeta ? 'meta' : 'sandbox';
-  return hasMeta ? 'meta' : 'sandbox';
+  if (hasMeta) return 'meta';
+  if (hasN8n) return 'n8n';
+  return 'sandbox';
 }
 
 async function hmacSha256Hex(secret, message) {
@@ -351,6 +355,30 @@ async function dispatchWhatsApp(env, { orderId = null, recipient, messageType, b
       if (!resp.ok) throw new Error(json?.error?.message || `Meta API HTTP ${resp.status}`);
       deliveryStatus = 'sent';
       providerMessageId = json?.messages?.[0]?.id || providerMessageId;
+    } catch (err) {
+      deliveryStatus = 'failed';
+      errorDetail = err.message;
+    }
+  } else if (mode === 'n8n' && toDigits) {
+    provider = 'n8n';
+    try {
+      const resp = await fetch(env.N8N_WHATSAPP_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: 'qr-counter-system-cf',
+          orderId,
+          recipient: toDigits,
+          messageType,
+          body,
+          templateName: templateName || null,
+          templateParams,
+        }),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(json?.message || `n8n webhook HTTP ${resp.status}`);
+      deliveryStatus = 'sent';
+      providerMessageId = json?.messages?.[0]?.id || json?.executionId || `n8n_${Date.now()}`;
     } catch (err) {
       deliveryStatus = 'failed';
       errorDetail = err.message;

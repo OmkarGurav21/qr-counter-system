@@ -40,6 +40,7 @@
     "PAYMENT_MODE": "auto",
     "WHATSAPP_MODE": "auto",
     "GEMINI_MODEL": "gemini-3.8-flash",
-    "APP_PUBLIC_URL": "https://counter.garix.in"
+    "APP_PUBLIC_URL": "https://counter.garix.in",
+    "N8N_WHATSAPP_WEBHOOK_URL": "https://happen-ending-regards-frequencies.trycloudflare.com/webhook/qr-whatsapp"
   }
 }
