@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import {
   Coffee,
   CupSoda,
@@ -126,4 +127,116 @@ export function getItemCustomOptions(item) {
     secondaryLabel: 'Packing',
     secondaryChoices: ['Counter Tray', 'Takeaway Box'],
   };
+}
+
+/**
+ * Photorealistic depth-shaded 3D roasted Arabica coffee bean accent
+ * modeled after Nomad Bread & Coffee's floating depth hero.
+ */
+export function FloatingBean3D({ className = '', rotation = -24, blur = false }) {
+  const uid = useId().replace(/:/g, '');
+  return (
+    <svg
+      viewBox="0 0 64 80"
+      className={`select-none pointer-events-none ${blur ? 'blur-[0.7px] opacity-80' : 'opacity-95'} ${className}`}
+      style={{
+        transform: `rotate(${rotation}deg)`,
+        filter: blur
+          ? 'blur(0.7px) drop-shadow(0 8px 10px rgba(44,26,17,0.22))'
+          : 'drop-shadow(0 12px 16px rgba(44,26,17,0.32))',
+      }}
+      aria-hidden="true"
+    >
+      <defs>
+        <radialGradient id={`fb_${uid}`} cx="34%" cy="28%" r="72%">
+          <stop offset="0%" stopColor="#AD6A3B" />
+          <stop offset="48%" stopColor="#653618" />
+          <stop offset="88%" stopColor="#351908" />
+          <stop offset="100%" stopColor="#230F04" />
+        </radialGradient>
+      </defs>
+      <ellipse cx="32" cy="40" rx="23" ry="33" fill={`url(#fb_${uid})`} />
+      {/* Natural center crease */}
+      <path
+        d="M30 9 C38 26 24 52 33 71"
+        stroke="#1C0B03"
+        strokeWidth="4.2"
+        strokeLinecap="round"
+        fill="none"
+      />
+      <path
+        d="M31.5 10 C39.5 26 25.5 52 34.5 70"
+        stroke="#8C532B"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        fill="none"
+        opacity="0.5"
+      />
+      {/* Specular warm morning rim */}
+      <ellipse
+        cx="21"
+        cy="26"
+        rx="4.5"
+        ry="12"
+        transform="rotate(-14 21 26)"
+        fill="rgba(255,236,214,0.22)"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Hand-drawn warm caramel underline brushstroke (Nomad style editorial underline).
+ */
+export function CaramelBrushUnderline({ className = '' }) {
+  return (
+    <svg
+      viewBox="0 0 180 14"
+      fill="none"
+      className={`pointer-events-none select-none ${className}`}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <path
+        d="M3 10.5 C48 4.2 122 3.8 177 8.5"
+        stroke="#C57B4B"
+        strokeWidth="4.2"
+        strokeLinecap="round"
+        opacity="0.88"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Minimal architectural rotating counter seal stamp (Nomad footer motif).
+ */
+export function CounterSealStamp({ className = '' }) {
+  const uid = useId().replace(/:/g, '');
+  const cleanLabel = 'GARIX BREW · COUNTER ORDER · FRESH DAILY · ';
+  return (
+    <div className={`relative w-20 h-20 flex items-center justify-center ${className}`}>
+      <svg viewBox="0 0 100 100" className="w-full h-full spin-slow" aria-hidden="true">
+        <defs>
+          <path
+            id={`seal_${uid}`}
+            d="M 50, 50 m -36, 0 a 36,36 0 1,1 72,0 a 36,36 0 1,1 -72,0"
+          />
+        </defs>
+        <circle cx="50" cy="50" r="46" fill="#EED7C5" opacity="0.55" />
+        <text
+          fill="#56321F"
+          fontSize="6.9"
+          fontWeight="700"
+          letterSpacing="1.1"
+          fontFamily="'JetBrains Mono', monospace"
+        >
+          <textPath href={`#seal_${uid}`}>{cleanLabel}</textPath>
+        </text>
+      </svg>
+      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <Coffee className="w-5 h-5 text-[#56321F]" />
+      </div>
+    </div>
+  );
 }

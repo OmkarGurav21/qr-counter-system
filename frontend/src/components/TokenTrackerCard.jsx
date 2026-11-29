@@ -118,7 +118,7 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
     <div className="min-h-screen bg-[#FAF3EC] px-4 py-6 sm:py-10 flex items-center justify-center">
       <div className="max-w-md w-full space-y-4">
         {/* Main Warm Espresso & Caramel Token Pass */}
-        <div className="bg-white rounded-[32px] shadow-crevio border border-[#E8D8C8] overflow-hidden">
+        <div className="ticket-rise bg-white rounded-[32px] shadow-crevio border border-[#E8D8C8] overflow-hidden">
           <div
             className={`relative px-6 pt-5 pb-11 text-center transition-colors overflow-hidden ${
               isReady

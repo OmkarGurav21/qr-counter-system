@@ -29,6 +29,14 @@
   display: none;
 }
 
+.perspective-stage {
+  perspective: 1100px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
 @keyframes pulseSoft {
   0%, 100% {
     opacity: 1;
@@ -42,6 +50,70 @@
 
 .pulse-dot {
   animation: pulseSoft 1.8s ease-in-out infinite;
+}
+
+@keyframes beanDriftA {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) rotate(5deg);
+  }
+}
+
+@keyframes beanDriftB {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, 5px, 0) rotate(-6deg);
+  }
+}
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ticketRise {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) rotateX(8deg) translateY(14px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) rotateX(0deg) translateY(0) scale(1);
+  }
+}
+
+.bean-drift-a {
+  animation: beanDriftA 5.5s ease-in-out infinite;
+}
+
+.bean-drift-b {
+  animation: beanDriftB 6.4s ease-in-out infinite;
+}
+
+.spin-slow {
+  animation: spinSlow 28s linear infinite;
+}
+
+.ticket-rise {
+  animation: ticketRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bean-drift-a,
+  .bean-drift-b,
+  .spin-slow,
+  .ticket-rise,
+  .pulse-dot {
+    animation: none !important;
+  }
 }
 
 @media print {

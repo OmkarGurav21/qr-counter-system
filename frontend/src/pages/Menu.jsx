@@ -26,6 +26,9 @@ import PaymentModal from '../components/PaymentModal';
 import TokenTrackerCard from '../components/TokenTrackerCard';
 import {
   CafeItemPhoto,
+  FloatingBean3D,
+  CaramelBrushUnderline,
+  CounterSealStamp,
   getCategoryIcon,
   getItemCustomOptions,
 } from '../components/CafeArtwork';
@@ -87,6 +90,30 @@ function Menu() {
   const [refreshingOrders, setRefreshingOrders] = useState(false);
   const lastKnownStatusesRef = useRef({});
   const menuSectionRef = useRef(null);
+  const [scrollY, setScrollY] = useState(0);
+  const [activeDeckIdx, setActiveDeckIdx] = useState(1);
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (mq?.matches) {
+      setReduceMotion(true);
+      return;
+    }
+    let rafId = null;
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        setScrollY(Math.min(window.scrollY || 0, 320));
+        rafId = null;
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   const syncSavedOrders = async (ordersList = getOrderHistory()) => {
     if (!ordersList || ordersList.length === 0) {
@@ -160,6 +187,18 @@ function Menu() {
     () => recentOrders.filter((o) => o.status !== 'completed'),
     [recentOrders]
   );
+
+  // Curated 3 signature dishes for the Nomad-inspired 3D fanned card deck
+  const showcaseItems = useMemo(() => {
+    if (menuItems.length < 3) return menuItems;
+    const picks = [
+      menuItems.find((m) => m.name.toLowerCase().includes('filter')),
+      menuItems.find((m) => m.name.toLowerCase().includes('vietnamese')),
+      menuItems.find((m) => m.name.toLowerCase().includes('dosa')),
+    ].filter(Boolean);
+    if (picks.length === 3) return picks;
+    return menuItems.slice(0, 3);
+  }, [menuItems]);
 
   // Real-time status sync for active orders while browsing /menu
   const activeOrderIdsKey = activeOrders.map((o) => o.id).join(',');
@@ -439,18 +478,42 @@ function Menu() {
 
   const detailOpts = detailItem ? getItemCustomOptions(detailItem) : null;
   const primaryActiveOrder = activeOrders[0] || null;
+  const motionOffset = reduceMotion ? 0 : scrollY;
+  const cupLift = -motionOffset * 0.045;
+  const cupTiltX = Math.min(motionOffset * 0.032, 7.5);
+  const cupTiltZ = Math.min(motionOffset * 0.014, 3);
 
   return (
     <div className="min-h-screen bg-[#FAF3EC] text-[#2C1A11] pb-32 overflow-x-hidden">
-      {/* TOP CREAM HEADER + HOVERING COFFEE CUP OVER ESPRESSO WELCOME DASHBOARD */}
+      {/* TOP CREAM HEADER + FLOATING 3D BEANS + HOVERING COFFEE CUP */}
       <header className="relative pt-4 pb-2">
-        {/* Soft warm organic backdrop blobs */}
+        {/* Soft warm organic backdrop blob */}
         <div
           className="pointer-events-none absolute -top-12 -left-12 w-48 h-48 rounded-full bg-[#EED7C5]/75 blur-[1px]"
           aria-hidden="true"
         />
 
         <div className="max-w-2xl mx-auto px-4 relative z-10">
+          {/* Restrained Floating 3D Depth Coffee Beans around Hero */}
+          <div
+            className="pointer-events-none absolute right-1 top-14 z-0"
+            style={{ transform: `translate3d(0, ${-motionOffset * 0.08}px, 0)` }}
+          >
+            <FloatingBean3D className="w-6 h-7 sm:w-7 sm:h-9 bean-drift-a" rotation={28} blur />
+          </div>
+          <div
+            className="pointer-events-none absolute right-40 sm:right-52 top-24 z-20"
+            style={{ transform: `translate3d(0, ${-motionOffset * 0.14}px, 0)` }}
+          >
+            <FloatingBean3D className="w-6 h-8 sm:w-8 sm:h-10 bean-drift-b" rotation={-32} />
+          </div>
+          <div
+            className="pointer-events-none absolute left-2 top-44 z-20"
+            style={{ transform: `translate3d(0, ${-motionOffset * 0.1}px, 0)` }}
+          >
+            <FloatingBean3D className="w-5 h-6 bean-drift-a" rotation={42} blur />
+          </div>
+
           {/* Compact Top Greeting & Orders / Queue Controls */}
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -492,21 +555,28 @@ function Menu() {
             </div>
           </div>
 
-          {/* Editorial Headline (Matching 1st reference image) */}
-          <div className="mt-5 pr-28 sm:pr-40">
+          {/* Editorial Headline with Nomad-style Hand-Drawn Underline */}
+          <div className="mt-5 pr-28 sm:pr-40 relative z-10">
             <h1 className="font-display font-bold text-[34px] sm:text-[42px] leading-[1.03] tracking-[-0.025em] text-[#2C1A11]">
               Good coffee
-              <span className="block text-[#9E532E]">good mood</span>
+              <span className="block text-[#9E532E] relative w-fit">
+                good mood
+                <CaramelBrushUnderline className="w-full h-2.5 -mt-0.5" />
+              </span>
             </h1>
             <p className="text-xs sm:text-sm text-[#7D6657] mt-2 leading-relaxed max-w-[230px] sm:max-w-xs">
               Crafted to brighten your day — quick counter pickup with zero lines.
             </p>
           </div>
 
-          {/* CURVED ESPRESSO WELCOME DASHBOARD WITH HOVERING COFFEE CUP ON TOP SEAM */}
+          {/* CURVED ESPRESSO WELCOME DASHBOARD WITH SCROLL-RESPONSIVE 3D HOVERING COFFEE CUP */}
           <div className="mt-10 sm:mt-12 relative rounded-[30px] bg-[#56321F] text-white p-5 sm:p-6 shadow-crevio">
-            {/* Hovering real Latte Cup & Saucer photo straddling the cream-to-brown boundary */}
-            <div className="absolute -top-20 sm:-top-24 right-3 sm:right-5 w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden border-[5px] border-[#FAF3EC] shadow-[0_18px_36px_-10px_rgba(44,26,17,0.45)] bg-[#F7EFE7]">
+            <div
+              className="absolute -top-20 sm:-top-24 right-3 sm:right-5 w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden border-[5px] border-[#FAF3EC] shadow-[0_22px_40px_-10px_rgba(44,26,17,0.48)] bg-[#F7EFE7] transition-transform duration-150 will-change-transform"
+              style={{
+                transform: `perspective(900px) translate3d(0, ${cupLift}px, 0) rotateX(${cupTiltX}deg) rotateZ(${cupTiltZ}deg)`,
+              }}
+            >
               <img
                 src="/images/hero-latte.jpg"
                 alt="Freshly poured specialty latte"
@@ -634,6 +704,98 @@ function Menu() {
           </div>
         )}
 
+        {/* NOMAD-INSPIRED 3D FANNED SIGNATURE DECK */}
+        {showcaseItems.length === 3 && (
+          <section className="pt-1 pb-2">
+            <div className="text-center mb-3">
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#7D6657]">
+                Daily Rituals
+              </span>
+              <h2 className="font-display font-bold text-lg sm:text-xl text-[#2C1A11] mt-0.5">
+                Come for coffee,{' '}
+                <span className="relative inline-block text-[#9E532E]">
+                  stay for more.
+                  <CaramelBrushUnderline className="w-full h-2 -mt-0.5" />
+                </span>
+              </h2>
+            </div>
+
+            <div className="relative h-[212px] sm:h-[230px] flex items-center justify-center perspective-stage overflow-visible">
+              {showcaseItems.map((item, idx) => {
+                const count = showcaseItems.length;
+                let offset = idx - activeDeckIdx;
+                if (offset > 1) offset -= count;
+                if (offset < -1) offset += count;
+                const isCenter = offset === 0;
+
+                const transform = isCenter
+                  ? 'translate3d(0%, 0px, 30px) rotateY(0deg) rotateZ(0deg) scale(1)'
+                  : offset < 0
+                  ? 'translate3d(-64%, 10px, -40px) rotateY(15deg) rotateZ(-6deg) scale(0.86)'
+                  : 'translate3d(64%, 10px, -40px) rotateY(-15deg) rotateZ(6deg) scale(0.86)';
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      if (isCenter) {
+                        openItemDetailSheet(item);
+                      } else {
+                        setActiveDeckIdx(idx);
+                      }
+                    }}
+                    className={`preserve-3d absolute w-[156px] sm:w-[178px] h-[196px] sm:h-[214px] rounded-[24px] overflow-hidden border-2 text-left transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isCenter
+                        ? 'z-20 border-white shadow-[0_22px_40px_-14px_rgba(44,26,17,0.36)] brightness-100'
+                        : 'z-10 border-[#E8D8C8] shadow-md brightness-[0.88] hover:brightness-95'
+                    }`}
+                    style={{ transform }}
+                  >
+                    <CafeItemPhoto item={item} />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#1E120B]/88 via-[#1E120B]/15 to-transparent" />
+                    <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between">
+                      <span className="rounded-full bg-white/90 backdrop-blur px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#2C1A11]">
+                        {isCenter ? 'Spotlight' : item.category?.split(' ')[0]}
+                      </span>
+                      <span className="rounded-full bg-[#2C1A11]/85 text-[#EED7C5] px-2 py-0.5 font-mono text-[10px] font-bold font-tabular">
+                        ₹{Number(item.price).toFixed(0)}
+                      </span>
+                    </div>
+                    <div className="absolute bottom-3 left-3 right-3 text-white">
+                      <p className="font-display font-bold text-sm leading-tight line-clamp-1">
+                        {item.name}
+                      </p>
+                      {isCenter && (
+                        <p className="text-[10px] font-mono text-[#EED7C5] mt-0.5">
+                          Tap to customize →
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Clean Dash & Dot Pagination */}
+            <div className="flex items-center justify-center gap-1.5 mt-1">
+              {showcaseItems.map((item, idx) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveDeckIdx(idx)}
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    idx === activeDeckIdx
+                      ? 'w-6 bg-[#9E532E]'
+                      : 'w-1.5 bg-[#D8C6B4] hover:bg-[#B89F89]'
+                  }`}
+                  aria-label={`Highlight ${item.name}`}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Search + Warm Category Filters */}
         <div className="space-y-3">
           <div className="relative">
@@ -698,7 +860,7 @@ function Menu() {
             return (
               <article
                 key={item.id}
-                className="bg-white rounded-[24px] p-2.5 border border-[#EFE3D7] shadow-card flex flex-col justify-between group transition hover:border-[#9E532E]/40"
+                className="bg-white rounded-[24px] p-2.5 border border-[#EFE3D7] shadow-card flex flex-col justify-between group transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_18px_36px_-14px_rgba(44,26,17,0.18)] hover:border-[#9E532E]/40 active:scale-[0.985]"
               >
                 <div>
                   {/* Real Stock Photograph Thumbnail */}
@@ -801,6 +963,19 @@ function Menu() {
             </button>
           </div>
         )}
+
+        {/* Editorial Footer with Architectural Rotating Counter Seal */}
+        <footer className="pt-6 pb-4 border-t border-[#E8D8C8] flex items-center justify-between gap-4">
+          <div>
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#7D6657]">
+              Counter Pickup · Live Tokens
+            </span>
+            <p className="font-display font-bold text-lg text-[#2C1A11] mt-0.5">
+              See you for coffee.
+            </p>
+          </div>
+          <CounterSealStamp className="shrink-0" />
+        </footer>
       </div>
 
       {/* FLOATING ESPRESSO CART BAR */}
