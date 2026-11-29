@@ -70,6 +70,15 @@
   }
 }
 
+@keyframes beanDriftC {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(3px, -8px, 0) rotate(9deg);
+  }
+}
+
 @keyframes spinSlow {
   from {
     transform: rotate(0deg);
@@ -90,12 +99,56 @@
   }
 }
 
+/* Fluid bottom sheet and modal animations */
+@keyframes sheetSlideUp {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fadeInOverlay {
+  0% {
+    opacity: 0;
+    backdrop-filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    backdrop-filter: blur(4px);
+  }
+}
+
+@keyframes cartRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 32px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes microPop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+
 .bean-drift-a {
   animation: beanDriftA 5.5s ease-in-out infinite;
 }
 
 .bean-drift-b {
   animation: beanDriftB 6.4s ease-in-out infinite;
+}
+
+.bean-drift-c {
+  animation: beanDriftC 7.2s ease-in-out infinite;
 }
 
 .spin-slow {
@@ -106,11 +159,32 @@
   animation: ticketRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.animate-sheet-up {
+  animation: sheetSlideUp 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-fade-overlay {
+  animation: fadeInOverlay 0.25s ease-out both;
+}
+
+.animate-cart-rise {
+  animation: cartRise 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.micro-pop {
+  animation: microPop 0.22s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bean-drift-a,
   .bean-drift-b,
+  .bean-drift-c,
   .spin-slow,
   .ticket-rise,
+  .animate-sheet-up,
+  .animate-fade-overlay,
+  .animate-cart-rise,
+  .micro-pop,
   .pulse-dot {
     animation: none !important;
   }

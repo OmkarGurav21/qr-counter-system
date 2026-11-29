@@ -111,8 +111,8 @@ function PaymentModal({ checkoutData, onSuccess, onClose, onError }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="bg-white w-full sm:max-w-md rounded-t-[32px] sm:rounded-[32px] shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-black/60 animate-fade-overlay flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="animate-sheet-up bg-white w-full sm:max-w-md rounded-t-[32px] sm:rounded-[32px] shadow-2xl overflow-hidden">
         {/* Warm Espresso & Cream Header */}
         <div className="bg-gradient-to-b from-[#56321F] to-[#432617] text-white px-6 pt-5 pb-8 flex items-start justify-between">
           <div>

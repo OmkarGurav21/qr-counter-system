@@ -94,6 +94,50 @@ function Menu() {
   const [activeDeckIdx, setActiveDeckIdx] = useState(1);
   const [reduceMotion, setReduceMotion] = useState(false);
 
+  // Swipe support for signature 3D carousel
+  const touchStartXRef = useRef(null);
+  const touchStartYRef = useRef(null);
+  const mouseStartXRef = useRef(null);
+
+  const handleDeckTouchStart = (e) => {
+    touchStartXRef.current = e.touches[0].clientX;
+    touchStartYRef.current = e.touches[0].clientY;
+  };
+
+  const handleDeckTouchEnd = (e) => {
+    if (touchStartXRef.current === null) return;
+    const endX = e.changedTouches[0].clientX;
+    const endY = e.changedTouches[0].clientY;
+    const diffX = endX - touchStartXRef.current;
+    const diffY = endY - touchStartYRef.current;
+    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 35) {
+      if (diffX < 0) {
+        setActiveDeckIdx((prev) => (prev + 1) % 3);
+      } else {
+        setActiveDeckIdx((prev) => (prev - 1 + 3) % 3);
+      }
+    }
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+  };
+
+  const handleDeckMouseDown = (e) => {
+    mouseStartXRef.current = e.clientX;
+  };
+
+  const handleDeckMouseUp = (e) => {
+    if (mouseStartXRef.current === null) return;
+    const diffX = e.clientX - mouseStartXRef.current;
+    if (Math.abs(diffX) > 35) {
+      if (diffX < 0) {
+        setActiveDeckIdx((prev) => (prev + 1) % 3);
+      } else {
+        setActiveDeckIdx((prev) => (prev - 1 + 3) % 3);
+      }
+    }
+    mouseStartXRef.current = null;
+  };
+
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     if (mq?.matches) {
@@ -104,7 +148,7 @@ function Menu() {
     const onScroll = () => {
       if (rafId !== null) return;
       rafId = window.requestAnimationFrame(() => {
-        setScrollY(Math.min(window.scrollY || 0, 320));
+        setScrollY(window.scrollY || 0);
         rafId = null;
       });
     };
@@ -479,7 +523,7 @@ function Menu() {
   const detailOpts = detailItem ? getItemCustomOptions(detailItem) : null;
   const primaryActiveOrder = activeOrders[0] || null;
   const motionOffset = reduceMotion ? 0 : scrollY;
-  const cupLift = -motionOffset * 0.045;
+  const cupLift = -Math.min(motionOffset, 240) * 0.045;
   const cupTiltX = Math.min(motionOffset * 0.032, 7.5);
   const cupTiltZ = Math.min(motionOffset * 0.014, 3);
 
@@ -512,6 +556,44 @@ function Menu() {
             style={{ transform: `translate3d(0, ${-motionOffset * 0.1}px, 0)` }}
           >
             <FloatingBean3D className="w-5 h-6 bean-drift-a" rotation={42} blur />
+          </div>
+
+          {/* Additional Floating 3D Coffee Beans down the page */}
+          <div
+            className="pointer-events-none absolute -right-3 sm:right-2 top-[340px] z-0 opacity-80"
+            style={{ transform: `translate3d(0, ${-motionOffset * 0.11}px, 0)` }}
+          >
+            <FloatingBean3D className="w-5 h-7 sm:w-6 sm:h-8 bean-drift-c" rotation={18} />
+          </div>
+          <div
+            className="pointer-events-none absolute -left-2 sm:left-1 top-[420px] z-0 opacity-65"
+            style={{ transform: `translate3d(0, ${-motionOffset * 0.07}px, 0)` }}
+          >
+            <FloatingBean3D className="w-4 h-6 bean-drift-a" rotation={-25} blur />
+          </div>
+          <div
+            className="pointer-events-none absolute -right-2 sm:right-4 top-[680px] z-0 opacity-80"
+            style={{ transform: `translate3d(0, ${-motionOffset * 0.13}px, 0)` }}
+          >
+            <FloatingBean3D className="w-6 h-8 bean-drift-b" rotation={34} />
+          </div>
+          <div
+            className="pointer-events-none absolute -left-2 sm:left-2 top-[760px] z-0 opacity-65"
+            style={{ transform: `translate3d(0, ${-motionOffset * 0.09}px, 0)` }}
+          >
+            <FloatingBean3D className="w-4 h-6 bean-drift-c" rotation={-15} blur />
+          </div>
+          <div
+            className="pointer-events-none absolute -right-2 sm:right-3 top-[1080px] z-0 opacity-75"
+            style={{ transform: `translate3d(0, ${-motionOffset * 0.12}px, 0)` }}
+          >
+            <FloatingBean3D className="w-5 h-7 bean-drift-a" rotation={22} />
+          </div>
+          <div
+            className="pointer-events-none absolute -left-2 sm:left-3 top-[1340px] z-0 opacity-60"
+            style={{ transform: `translate3d(0, ${-motionOffset * 0.08}px, 0)` }}
+          >
+            <FloatingBean3D className="w-5 h-7 bean-drift-b" rotation={-38} blur />
           </div>
 
           {/* Compact Top Greeting & Orders / Queue Controls */}
@@ -706,8 +788,11 @@ function Menu() {
 
         {/* NOMAD-INSPIRED 3D FANNED SIGNATURE DECK */}
         {showcaseItems.length === 3 && (
-          <section className="pt-1 pb-2">
-            <div className="text-center mb-3">
+          <section className="pt-2 pb-3 relative">
+            <div
+              className="text-center mb-3.5 transition-transform duration-200"
+              style={{ transform: `translate3d(0, ${-Math.min(motionOffset * 0.02, 6)}px, 0)` }}
+            >
               <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#7D6657]">
                 Daily Rituals
               </span>
@@ -720,7 +805,13 @@ function Menu() {
               </h2>
             </div>
 
-            <div className="relative h-[212px] sm:h-[230px] flex items-center justify-center perspective-stage overflow-visible">
+            <div
+              className="relative h-[252px] sm:h-[274px] flex items-center justify-center perspective-stage overflow-visible touch-pan-y cursor-grab active:cursor-grabbing select-none"
+              onTouchStart={handleDeckTouchStart}
+              onTouchEnd={handleDeckTouchEnd}
+              onMouseDown={handleDeckMouseDown}
+              onMouseUp={handleDeckMouseUp}
+            >
               {showcaseItems.map((item, idx) => {
                 const count = showcaseItems.length;
                 let offset = idx - activeDeckIdx;
@@ -729,10 +820,10 @@ function Menu() {
                 const isCenter = offset === 0;
 
                 const transform = isCenter
-                  ? 'translate3d(0%, 0px, 30px) rotateY(0deg) rotateZ(0deg) scale(1)'
+                  ? 'translate3d(0%, 0px, 34px) rotateY(0deg) rotateZ(0deg) scale(1)'
                   : offset < 0
-                  ? 'translate3d(-64%, 10px, -40px) rotateY(15deg) rotateZ(-6deg) scale(0.86)'
-                  : 'translate3d(64%, 10px, -40px) rotateY(-15deg) rotateZ(6deg) scale(0.86)';
+                  ? 'translate3d(-58%, 12px, -45px) rotateY(16deg) rotateZ(-6deg) scale(0.88)'
+                  : 'translate3d(58%, 12px, -45px) rotateY(-16deg) rotateZ(6deg) scale(0.88)';
 
                 return (
                   <button
@@ -745,30 +836,30 @@ function Menu() {
                         setActiveDeckIdx(idx);
                       }
                     }}
-                    className={`preserve-3d absolute w-[156px] sm:w-[178px] h-[196px] sm:h-[214px] rounded-[24px] overflow-hidden border-2 text-left transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    className={`preserve-3d absolute w-[184px] sm:w-[212px] h-[230px] sm:h-[252px] rounded-[26px] overflow-hidden border-2 text-left transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       isCenter
-                        ? 'z-20 border-white shadow-[0_22px_40px_-14px_rgba(44,26,17,0.36)] brightness-100'
-                        : 'z-10 border-[#E8D8C8] shadow-md brightness-[0.88] hover:brightness-95'
+                        ? 'z-20 border-white shadow-[0_24px_45px_-14px_rgba(44,26,17,0.38)] brightness-100 hover:scale-[1.02] active:scale-[0.98]'
+                        : 'z-10 border-[#E8D8C8] shadow-md brightness-[0.85] hover:brightness-95'
                     }`}
                     style={{ transform }}
                   >
                     <CafeItemPhoto item={item} />
                     <div className="absolute inset-0 bg-gradient-to-t from-[#170D07]/95 via-[#170D07]/50 to-transparent" />
                     <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between">
-                      <span className="rounded-full bg-white/90 backdrop-blur px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#2C1A11]">
+                      <span className="rounded-full bg-white/90 backdrop-blur px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#2C1A11]">
                         {isCenter ? 'Spotlight' : item.category?.split(' ')[0]}
                       </span>
                       <span className="rounded-full bg-[#2C1A11]/85 text-[#EED7C5] px-2 py-0.5 font-mono text-[10px] font-bold font-tabular">
                         ₹{Number(item.price).toFixed(0)}
                       </span>
                     </div>
-                    <div className="absolute bottom-3 left-3 right-3 text-white">
-                      <p className="font-display font-bold text-sm leading-tight line-clamp-1">
+                    <div className="absolute bottom-3.5 left-3.5 right-3.5 text-white">
+                      <p className="font-display font-bold text-base leading-tight line-clamp-1">
                         {item.name}
                       </p>
                       {isCenter && (
-                        <p className="text-[10px] font-mono text-[#EED7C5] mt-0.5">
-                          Tap to customize →
+                        <p className="text-[11px] font-mono text-[#EED7C5] mt-1 flex items-center gap-1 font-medium">
+                          Tap to customize <span>→</span>
                         </p>
                       )}
                     </div>
@@ -778,7 +869,7 @@ function Menu() {
             </div>
 
             {/* Clean Dash & Dot Pagination */}
-            <div className="flex items-center justify-center gap-1.5 mt-1">
+            <div className="flex items-center justify-center gap-2 mt-2">
               {showcaseItems.map((item, idx) => (
                 <button
                   key={item.id}
@@ -786,8 +877,8 @@ function Menu() {
                   onClick={() => setActiveDeckIdx(idx)}
                   className={`h-1.5 rounded-full transition-all duration-300 ${
                     idx === activeDeckIdx
-                      ? 'w-6 bg-[#9E532E]'
-                      : 'w-1.5 bg-[#D8C6B4] hover:bg-[#B89F89]'
+                      ? 'w-7 bg-[#9E532E]'
+                      : 'w-2 bg-[#D8C6B4] hover:bg-[#B89F89]'
                   }`}
                   aria-label={`Highlight ${item.name}`}
                 />
@@ -912,7 +1003,7 @@ function Menu() {
                     <button
                       type="button"
                       onClick={() => addItem(item)}
-                      className="w-8 h-8 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white flex items-center justify-center shadow-sm transition active:scale-95"
+                      className="w-8 h-8 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white flex items-center justify-center shadow-sm transition active:scale-75 duration-150"
                       aria-label={`Add ${item.name}`}
                     >
                       <Plus className="w-4 h-4" />
@@ -922,7 +1013,7 @@ function Menu() {
                       <button
                         type="button"
                         onClick={() => removeItem(item)}
-                        className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition"
+                        className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75 duration-150"
                         aria-label={`Remove ${item.name}`}
                       >
                         <Minus className="w-3 h-3" />
@@ -933,7 +1024,7 @@ function Menu() {
                       <button
                         type="button"
                         onClick={() => addItem(item)}
-                        className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition"
+                        className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75 duration-150"
                         aria-label={`Add more ${item.name}`}
                       >
                         <Plus className="w-3 h-3" />
@@ -974,13 +1065,18 @@ function Menu() {
               See you for coffee.
             </p>
           </div>
-          <CounterSealStamp className="shrink-0" />
+          <div
+            style={{ transform: `rotate(${scrollY * 0.12}deg)` }}
+            className="transition-transform duration-100 ease-out"
+          >
+            <CounterSealStamp className="shrink-0" />
+          </div>
         </footer>
       </div>
 
       {/* FLOATING ESPRESSO CART BAR */}
       {totalItems > 0 && (
-        <div className="fixed bottom-4 left-4 right-4 z-30 max-w-2xl mx-auto">
+        <div className="fixed bottom-4 left-4 right-4 z-30 max-w-2xl mx-auto animate-cart-rise">
           <button
             type="button"
             onClick={() => setCheckoutOpen(true)}
@@ -1010,8 +1106,14 @@ function Menu() {
 
       {/* ITEM DETAIL & SIMPLE CUSTOMIZATION SHEET (Reference Image 1 Right / Image 2 Right) */}
       {detailItem && detailOpts && (
-        <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center">
-          <div className="bg-[#FAF3EC] w-full sm:max-w-md rounded-t-[32px] sm:rounded-[32px] overflow-hidden shadow-2xl">
+        <div
+          className="fixed inset-0 z-40 bg-black/55 animate-fade-overlay flex items-end sm:items-center justify-center"
+          onClick={() => setDetailItem(null)}
+        >
+          <div
+            className="animate-sheet-up bg-[#FAF3EC] w-full sm:max-w-md rounded-t-[32px] sm:rounded-[32px] overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             {/* Warm Espresso Photo Stage */}
             <div className="relative bg-[#56321F] pt-4 pb-8 px-6">
               <button
@@ -1117,8 +1219,14 @@ function Menu() {
 
       {/* EXPRESS CHECKOUT BOTTOM SHEET */}
       {checkoutOpen && (
-        <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center">
-          <div className="bg-[#FAF3EC] w-full sm:max-w-lg max-h-[92vh] overflow-y-auto hide-scrollbar rounded-t-[32px] sm:rounded-[32px] shadow-2xl">
+        <div
+          className="fixed inset-0 z-40 bg-black/55 animate-fade-overlay flex items-end sm:items-center justify-center"
+          onClick={() => setCheckoutOpen(false)}
+        >
+          <div
+            className="animate-sheet-up bg-[#FAF3EC] w-full sm:max-w-lg max-h-[92vh] overflow-y-auto hide-scrollbar rounded-t-[32px] sm:rounded-[32px] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="sticky top-0 bg-[#FAF3EC]/95 backdrop-blur border-b border-[#E8D8C8] px-6 py-4 flex items-center justify-between z-10">
               <div>
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9E532E]">
@@ -1323,8 +1431,14 @@ function Menu() {
 
       {/* MY ORDERS & LIVE STATUS DRAWER */}
       {ordersDrawerOpen && (
-        <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center">
-          <div className="bg-[#FAF3EC] w-full sm:max-w-lg max-h-[88vh] overflow-y-auto hide-scrollbar rounded-t-[32px] sm:rounded-[32px] shadow-2xl">
+        <div
+          className="fixed inset-0 z-40 bg-black/55 animate-fade-overlay flex items-end sm:items-center justify-center"
+          onClick={() => setOrdersDrawerOpen(false)}
+        >
+          <div
+            className="animate-sheet-up bg-[#FAF3EC] w-full sm:max-w-lg max-h-[88vh] overflow-y-auto hide-scrollbar rounded-t-[32px] sm:rounded-[32px] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="sticky top-0 bg-[#FAF3EC]/95 backdrop-blur border-b border-[#E8D8C8] px-6 py-4 flex items-center justify-between z-10">
               <div>
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9E532E]">
