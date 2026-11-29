@@ -502,13 +502,13 @@ function Menu() {
             <FloatingBean3D className="w-6 h-7 sm:w-7 sm:h-9 bean-drift-a" rotation={28} blur />
           </div>
           <div
-            className="pointer-events-none absolute right-40 sm:right-52 top-24 z-20"
+            className="pointer-events-none absolute right-28 sm:right-48 top-20 z-20"
             style={{ transform: `translate3d(0, ${-motionOffset * 0.14}px, 0)` }}
           >
             <FloatingBean3D className="w-6 h-8 sm:w-8 sm:h-10 bean-drift-b" rotation={-32} />
           </div>
           <div
-            className="pointer-events-none absolute left-2 top-44 z-20"
+            className="pointer-events-none absolute -left-1 top-64 sm:top-72 z-20"
             style={{ transform: `translate3d(0, ${-motionOffset * 0.1}px, 0)` }}
           >
             <FloatingBean3D className="w-5 h-6 bean-drift-a" rotation={42} blur />
@@ -753,7 +753,7 @@ function Menu() {
                     style={{ transform }}
                   >
                     <CafeItemPhoto item={item} />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#1E120B]/88 via-[#1E120B]/15 to-transparent" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#170D07]/95 via-[#170D07]/50 to-transparent" />
                     <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between">
                       <span className="rounded-full bg-white/90 backdrop-blur px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#2C1A11]">
                         {isCenter ? 'Spotlight' : item.category?.split(' ')[0]}
