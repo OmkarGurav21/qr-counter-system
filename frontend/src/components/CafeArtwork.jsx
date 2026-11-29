@@ -30,47 +30,48 @@ export function getCategoryIcon(category = '') {
 
 /**
  * Maps each café item to its high-resolution editorial stock photograph.
- * Prefers a custom `item.image_url` when set in Admin.
+ * Checks specific dish names first (using word boundaries for tea/chai) before category fallback.
  */
 export function getItemPhotoUrl(item) {
   if (item?.image_url) return item.image_url;
-  const key = `${item?.name || ''} ${item?.category || ''}`.toLowerCase();
+  const name = (item?.name || '').toLowerCase();
+  const cat = (item?.category || '').toLowerCase();
 
-  if (key.includes('vietnamese') || key.includes('cold') || key.includes('iced')) {
-    return '/images/cold-brew.jpg';
-  }
-  if (key.includes('filter') || key.includes('espresso')) {
-    return '/images/filter-coffee.jpg';
-  }
-  if (key.includes('latte') || key.includes('cappuccino') || key.includes('coffee')) {
-    return '/images/hero-latte.jpg';
-  }
-  if (key.includes('chai') || key.includes('tea')) {
-    return '/images/masala-chai.jpg';
-  }
-  if (key.includes('dosa')) {
-    return '/images/masala-dosa.jpg';
-  }
-  if (key.includes('idli')) {
-    return '/images/steamed-idli.jpg';
-  }
-  if (key.includes('vada')) {
-    return '/images/medu-vada.jpg';
-  }
-  if (key.includes('bun') || key.includes('maska')) {
-    return '/images/bun-maska.jpg';
-  }
-  if (key.includes('toast') || key.includes('cheese') || key.includes('corn')) {
+  // Food & pastry items checked before beverage fallbacks so substrings like "s-tea-med" never collide
+  if (name.includes('dosa')) return '/images/masala-dosa.jpg';
+  if (name.includes('idli')) return '/images/steamed-idli.jpg';
+  if (name.includes('vada')) return '/images/medu-vada.jpg';
+  if (name.includes('bun') || name.includes('maska')) return '/images/bun-maska.jpg';
+  if (name.includes('toast') || name.includes('cheese') || name.includes('corn')) {
     return '/images/cheese-toast.jpg';
   }
-  if (key.includes('brownie') || key.includes('chocolate') || key.includes('dessert')) {
+  if (name.includes('brownie') || name.includes('chocolate') || name.includes('cake')) {
     return '/images/brownie.jpg';
   }
+
+  // Specific beverages checked by item name before generic category checks
+  if (name.includes('vietnamese') || name.includes('cold brew') || name.includes('iced')) {
+    return '/images/cold-brew.jpg';
+  }
+  if (name.includes('filter') || name.includes('espresso')) {
+    return '/images/filter-coffee.jpg';
+  }
+  if (/\bchai\b|\btea\b/.test(name)) {
+    return '/images/masala-chai.jpg';
+  }
+  if (name.includes('latte') || name.includes('cappuccino') || name.includes('coffee')) {
+    return '/images/hero-latte.jpg';
+  }
+
+  // Fallback by category if custom item added
+  if (cat.includes('dessert')) return '/images/brownie.jpg';
+  if (cat.includes('snack')) return '/images/bun-maska.jpg';
+  if (cat.includes('plate')) return '/images/masala-dosa.jpg';
   return '/images/hero-latte.jpg';
 }
 
 /**
- * Renders crisp stock dish photography with smooth fallback.
+ * Renders crisp stock dish photography with eager decoding and clean fallback.
  */
 export function CafeItemPhoto({ item, className = '' }) {
   const src = getItemPhotoUrl(item);
@@ -79,7 +80,7 @@ export function CafeItemPhoto({ item, className = '' }) {
       src={src}
       alt={item?.name || 'Counter item'}
       className={`object-cover w-full h-full ${className}`}
-      loading="lazy"
+      decoding="async"
       onError={(e) => {
         if (e.currentTarget.src !== `${window.location.origin}/images/hero-latte.jpg`) {
           e.currentTarget.src = '/images/hero-latte.jpg';
@@ -100,7 +101,7 @@ export function getItemCustomOptions(item) {
     n.includes('espresso') ||
     n.includes('brew') ||
     n.includes('latte') ||
-    n.includes('tea')
+    /\btea\b/.test(n)
   ) {
     return {
       primaryLabel: 'Sweetness',
