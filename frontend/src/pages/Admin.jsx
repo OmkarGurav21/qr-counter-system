@@ -335,19 +335,19 @@ function Admin() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] text-[#17171A]">
+    <div className="min-h-screen bg-[#FAF3EC] text-[#2C1A11]">
       {/* Executive Studio Header */}
-      <header className="bg-[#17171A] text-white no-print">
+      <header className="bg-[#2C1A11] text-white no-print">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#F7DEC4]">
+            <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#EED7C5]">
               <span>{settings.cafe_name}</span>
               <span>·</span>
               <span>Counter OS</span>
             </div>
-            <h1 className="font-display font-bold text-2xl tracking-[-0.025em] mt-0.5">
+            <h1 className="font-display font-bold text-2xl tracking-[-0.02em] mt-0.5">
               Owner &amp;{' '}
-              <span className="font-serif italic font-semibold text-[#F7DEC4]">
+              <span className="italic font-semibold text-[#EED7C5]">
                 Studio Console
               </span>
             </h1>
@@ -355,8 +355,8 @@ function Admin() {
 
           <div className="flex flex-wrap items-center gap-2">
             {aiStatus && (
-              <div className="hidden md:flex items-center gap-2 text-[11px] font-mono text-stone-300 bg-white/5 border border-white/10 rounded-full px-3.5 py-1.5">
-                <span className={aiStatus.geminiConfigured ? 'text-emerald-400' : 'text-[#F7DEC4]'}>
+              <div className="hidden md:flex items-center gap-2 text-[11px] font-mono text-[#EED7C5] bg-white/10 border border-white/15 rounded-full px-3.5 py-1.5">
+                <span className={aiStatus.geminiConfigured ? 'text-emerald-300' : 'text-[#EED7C5]'}>
                   AI: {aiStatus.geminiConfigured ? aiStatus.model : 'Fallback Mode'}
                 </span>
                 <span>·</span>
@@ -376,7 +376,7 @@ function Admin() {
             <Link
               to="/kitchen"
               target="_blank"
-              className="px-4 py-2 rounded-full bg-[#F7DEC4] hover:bg-[#F0CCA6] text-[#17171A] text-xs font-bold flex items-center gap-1.5 transition"
+              className="px-4 py-2 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-bold flex items-center gap-1.5 transition"
             >
               Kitchen Screen
               <ExternalLink className="w-3.5 h-3.5" />
@@ -400,8 +400,8 @@ function Admin() {
                 onClick={() => setActiveTab(tab.id)}
                 className={`px-4 py-2 rounded-full text-xs font-semibold flex items-center gap-2 whitespace-nowrap transition ${
                   active
-                    ? 'bg-white text-[#17171A]'
-                    : 'text-stone-300 hover:bg-white/10'
+                    ? 'bg-[#FAF3EC] text-[#2C1A11]'
+                    : 'text-[#EED7C5] hover:bg-white/10'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -891,29 +891,29 @@ function Admin() {
               </button>
             </form>
 
-            {/* Printable Crevio Arch Single Counter QR Standee */}
-            <div className="bg-white rounded-[32px] overflow-hidden border border-[#EAE5DC] shadow-crevio text-center print-only-standee">
-              <div className="bg-gradient-to-b from-[#DCE7F4] via-[#F2E6DA] to-[#F7DEC4] px-6 pt-7 pb-10">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-[#5E5247] bg-white/85 px-3 py-1 rounded-full font-bold">
-                  <QrCode className="w-3 h-3 text-[#7A512E]" />
+            {/* Printable Warm Espresso & Cream Single Counter QR Standee */}
+            <div className="bg-white rounded-[32px] overflow-hidden border border-[#E8D8C8] shadow-crevio text-center print-only-standee">
+              <div className="bg-gradient-to-b from-[#FAF3EC] via-[#F2DFCE] to-[#EED7C5] px-6 pt-7 pb-10">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-[#56321F] bg-white px-3 py-1 rounded-full font-bold shadow-sm">
+                  <QrCode className="w-3 h-3 text-[#9E532E]" />
                   No Tables Needed · Single Counter QR
                 </span>
-                <h3 className="font-display font-extrabold text-3xl text-[#17171A] mt-3 tracking-tight">
+                <h3 className="font-display font-bold text-3xl text-[#2C1A11] mt-3 tracking-tight">
                   {settings.cafe_name}
                 </h3>
-                <p className="text-xs font-medium text-[#5E5247] mt-1">{settings.tagline}</p>
+                <p className="text-xs font-medium text-[#7D6657] mt-1">{settings.tagline}</p>
               </div>
 
               <div className="-mt-6 rounded-t-[28px] bg-white px-8 pt-6 pb-8">
                 <div
                   ref={qrWrapRef}
-                  className="mb-6 inline-block p-5 bg-white rounded-3xl border-2 border-[#17171A] shadow-sm"
+                  className="mb-6 inline-block p-5 bg-white rounded-3xl border-2 border-[#56321F] shadow-sm"
                 >
                   <QRCodeCanvas value={qrTargetUrl} size={220} level="H" />
                 </div>
 
-                <div className="bg-[#17171A] text-white rounded-2xl p-4 text-xs space-y-1.5 max-w-xs mx-auto text-left">
-                  <p className="font-mono font-bold text-[#F7DEC4] uppercase tracking-wider text-center pb-1">
+                <div className="bg-[#56321F] text-white rounded-2xl p-4 text-xs space-y-1.5 max-w-xs mx-auto text-left">
+                  <p className="font-mono font-bold text-[#EED7C5] uppercase tracking-wider text-center pb-1">
                     Order in 20 Seconds
                   </p>
                   <p>1. Scan QR and tap your favorites</p>
@@ -932,7 +932,7 @@ function Admin() {
                       link.href = canvas.toDataURL('image/png');
                       link.click();
                     }}
-                    className="flex-1 py-3 rounded-full bg-[#FAF7F2] hover:bg-[#EFECE3] border border-[#E5DEC9] text-[#17171A] font-semibold text-xs flex items-center justify-center gap-2 transition"
+                    className="flex-1 py-3 rounded-full bg-[#FAF3EC] hover:bg-[#EFE2D5] border border-[#E8D8C8] text-[#2C1A11] font-semibold text-xs flex items-center justify-center gap-2 transition"
                   >
                     <Download className="w-4 h-4" />
                     Download PNG
@@ -940,9 +940,9 @@ function Admin() {
                   <button
                     type="button"
                     onClick={() => window.print()}
-                    className="flex-1 py-3 rounded-full bg-[#17171A] hover:bg-[#2A2A30] text-white font-semibold text-xs flex items-center justify-center gap-2 transition"
+                    className="flex-1 py-3 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white font-semibold text-xs flex items-center justify-center gap-2 transition"
                   >
-                    <Printer className="w-4 h-4 text-[#F7DEC4]" />
+                    <Printer className="w-4 h-4 text-[#EED7C5]" />
                     Print Standee
                   </button>
                 </div>

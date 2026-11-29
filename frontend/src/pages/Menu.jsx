@@ -12,7 +12,6 @@ import {
   ArrowRight,
   Check,
   ChefHat,
-  SlidersHorizontal,
   ReceiptText,
   BellRing,
   CheckCircle2,
@@ -26,13 +25,26 @@ import { getOrderHistory, saveOrderToHistory } from '../services/orderHistory';
 import PaymentModal from '../components/PaymentModal';
 import TokenTrackerCard from '../components/TokenTrackerCard';
 import {
-  CafeItemArtwork,
-  HeroCoffeeShowcaseArtwork,
+  CafeItemPhoto,
   getCategoryIcon,
   getItemCustomOptions,
 } from '../components/CafeArtwork';
 
 const CUSTOMER_STORAGE_KEY = 'garix_counter_customer';
+
+function getTimeGreeting() {
+  const hr = new Date().getHours();
+  if (hr < 12) return 'Good Morning';
+  if (hr < 17) return 'Good Afternoon';
+  return 'Good Evening';
+}
+
+function formatDisplayPhone(raw = '') {
+  const digits = String(raw).replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10) return `+91 ${digits}`;
+  return `+${digits}`;
+}
 
 function Menu() {
   const [menuItems, setMenuItems] = useState([]);
@@ -53,8 +65,8 @@ function Menu() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Crevio customization modal state
-  const [customizingItem, setCustomizingItem] = useState(null);
+  // Dish detail & customization sheet
+  const [detailItem, setDetailItem] = useState(null);
   const [customChoicePrimary, setCustomChoicePrimary] = useState('');
   const [customChoiceSecondary, setCustomChoiceSecondary] = useState('');
 
@@ -74,6 +86,7 @@ function Menu() {
   const [ordersDrawerOpen, setOrdersDrawerOpen] = useState(false);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
   const lastKnownStatusesRef = useRef({});
+  const menuSectionRef = useRef(null);
 
   const syncSavedOrders = async (ordersList = getOrderHistory()) => {
     if (!ordersList || ordersList.length === 0) {
@@ -83,9 +96,7 @@ function Menu() {
     try {
       setRefreshingOrders(true);
       const targets = ordersList.slice(0, 8);
-      const results = await Promise.allSettled(
-        targets.map((o) => getOrderStatus(o.id))
-      );
+      const results = await Promise.allSettled(targets.map((o) => getOrderStatus(o.id)));
       let updatedList = ordersList;
       results.forEach((res) => {
         if (res.status === 'fulfilled' && res.value?.order) {
@@ -150,7 +161,7 @@ function Menu() {
     [recentOrders]
   );
 
-  // Live WebSocket sync for any active orders while browsing /menu
+  // Real-time status sync for active orders while browsing /menu
   const activeOrderIdsKey = activeOrders.map((o) => o.id).join(',');
   useEffect(() => {
     if (!activeOrderIdsKey || completedOrder) return;
@@ -165,8 +176,7 @@ function Menu() {
               lastKnownStatusesRef.current[updated.id] = updated.status;
               playSoundForOrderStatus(updated.status);
             }
-            const nextList = saveOrderToHistory(updated);
-            setRecentOrders(nextList);
+            setRecentOrders(saveOrderToHistory(updated));
           },
           'whatsapp-dispatched': (log) => {
             if (!log || !log.order_id) return;
@@ -190,7 +200,6 @@ function Menu() {
     };
   }, [activeOrderIdsKey, Boolean(completedOrder)]);
 
-  // Fetch AI-paired cart upsells whenever cart changes & checkout is open
   useEffect(() => {
     if (!checkoutOpen || cartItems.length === 0) {
       setUpsells([]);
@@ -250,27 +259,27 @@ function Menu() {
     });
   };
 
-  const openCustomizeSheet = (item) => {
+  const openItemDetailSheet = (item) => {
     const opts = getItemCustomOptions(item);
     const existing = itemCustomizations[item.id];
-    setCustomizingItem(item);
+    setDetailItem(item);
     setCustomChoicePrimary(existing?.primary || opts.primaryChoices[0]);
     setCustomChoiceSecondary(existing?.secondary || opts.secondaryChoices[0]);
   };
 
-  const saveCustomization = () => {
-    if (!customizingItem) return;
+  const saveCustomizationAndAdd = () => {
+    if (!detailItem) return;
     setItemCustomizations((prev) => ({
       ...prev,
-      [customizingItem.id]: {
+      [detailItem.id]: {
         primary: customChoicePrimary,
         secondary: customChoiceSecondary,
       },
     }));
-    if ((cart[customizingItem.id]?.qty || 0) === 0) {
-      addItem(customizingItem);
+    if ((cart[detailItem.id]?.qty || 0) === 0) {
+      addItem(detailItem);
     }
-    setCustomizingItem(null);
+    setDetailItem(null);
   };
 
   const combinedNotes = useMemo(() => {
@@ -363,7 +372,7 @@ function Menu() {
         setCompletedOrder(fresh.order);
       }
     } catch {
-      // Fallback cleanly to cached order object
+      // Keep cached order view if offline
     }
   };
 
@@ -401,11 +410,11 @@ function Menu() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-[#DFEAFA] via-[#F4ECE3] to-[#FAF7F2] flex items-center justify-center p-6">
+      <div className="min-h-screen bg-[#FAF3EC] flex items-center justify-center p-6">
         <div className="text-center">
-          <div className="w-11 h-11 rounded-full border-[3px] border-[#17171A] border-t-transparent animate-spin mx-auto mb-3.5" />
-          <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[#6B6F76]">
-            Preparing Counter Menu…
+          <div className="w-11 h-11 rounded-full border-[3px] border-[#9E532E] border-t-transparent animate-spin mx-auto mb-3.5" />
+          <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[#7D6657]">
+            Brewing Menu…
           </p>
         </div>
       </div>
@@ -414,12 +423,12 @@ function Menu() {
 
   if (error && menuItems.length === 0) {
     return (
-      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6">
-        <div className="bg-white rounded-[28px] p-8 text-center max-w-sm shadow-crevio border border-[#EAE5DC]">
+      <div className="min-h-screen bg-[#FAF3EC] flex items-center justify-center p-6">
+        <div className="bg-white rounded-[28px] p-8 text-center max-w-sm shadow-crevio border border-[#E8D8C8]">
           <p className="text-red-600 text-sm font-medium mb-4">{error}</p>
           <button
             onClick={fetchMenu}
-            className="px-6 py-3 bg-[#17171A] hover:bg-[#2A2A30] text-white rounded-full font-semibold text-sm transition"
+            className="px-6 py-3 bg-[#9E532E] hover:bg-[#864423] text-white rounded-full font-semibold text-sm transition"
           >
             Reload Menu
           </button>
@@ -428,50 +437,37 @@ function Menu() {
     );
   }
 
-  const customizeOpts = customizingItem ? getItemCustomOptions(customizingItem) : null;
+  const detailOpts = detailItem ? getItemCustomOptions(detailItem) : null;
+  const primaryActiveOrder = activeOrders[0] || null;
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] text-[#17171A] pb-32">
-      {/* CREVIO STUDIO ARCH HERO STAGE */}
-      <header className="relative overflow-hidden bg-gradient-to-b from-[#DCE7F4] via-[#F2E6DA] to-[#F7DEC4] pt-5 pb-12">
-        {/* Subtle editorial geometric background rings */}
-        <svg
-          className="pointer-events-none absolute -top-24 -right-20 w-[420px] h-[420px] opacity-40"
-          viewBox="0 0 400 400"
-          fill="none"
+    <div className="min-h-screen bg-[#FAF3EC] text-[#2C1A11] pb-32 overflow-x-hidden">
+      {/* TOP CREAM HEADER + HOVERING COFFEE CUP OVER ESPRESSO WELCOME DASHBOARD */}
+      <header className="relative pt-4 pb-2">
+        {/* Soft warm organic backdrop blobs */}
+        <div
+          className="pointer-events-none absolute -top-12 -left-12 w-48 h-48 rounded-full bg-[#EED7C5]/75 blur-[1px]"
           aria-hidden="true"
-        >
-          <circle cx="200" cy="200" r="190" stroke="#FFFFFF" strokeWidth="1.2" />
-          <circle cx="200" cy="200" r="140" stroke="#FFFFFF" strokeWidth="1" />
-          <circle cx="200" cy="200" r="90" stroke="#FFFFFF" strokeWidth="1" />
-        </svg>
+        />
 
         <div className="max-w-2xl mx-auto px-4 relative z-10">
-          {/* Top Brand, Orders Button & Live Queue ETA Axis */}
-          <div className="flex items-start justify-between gap-2.5">
+          {/* Compact Top Greeting & Orders / Queue Controls */}
+          <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5E5247] whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 pulse-dot shrink-0" />
-                <span>Counter · Single QR</span>
-              </div>
-              <h1 className="font-display font-extrabold text-[22px] sm:text-[30px] leading-[1.14] tracking-[-0.03em] text-[#17171A] mt-1">
+              <p className="text-xs font-medium text-[#7D6657] truncate">
+                {getTimeGreeting()}
+                {customerName ? `, ${customerName}` : ''}
+              </p>
+              <p className="font-display font-bold text-base text-[#2C1A11] truncate">
                 {cafe.cafe_name}
-              </h1>
-              <p className="text-xs font-medium text-[#5E5247] mt-0.5">{cafe.tagline}</p>
+              </p>
             </div>
 
-            <div className="shrink-0 flex flex-col items-end gap-1.5">
-              <div className="bg-white/85 backdrop-blur-md border border-white rounded-2xl px-3 py-1.5 shadow-sm text-right">
-                <div className="inline-flex items-center justify-end gap-1.5 font-mono text-xs font-bold text-[#17171A] font-tabular">
-                  <Clock className="w-3.5 h-3.5 text-[#8D5B32]" />
-                  <span>~{eta.estimatedMinutes} min</span>
-                </div>
-                <p className="text-[11px] font-medium text-[#6B6F76]">
-                  {eta.ordersAhead === 0
-                    ? 'No wait · Open'
-                    : `${eta.ordersAhead} ahead · ${eta.loadLabel}`}
-                </p>
-              </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#E8D8C8] px-3 py-1.5 text-xs font-semibold text-[#2C1A11] shadow-sm font-tabular">
+                <Clock className="w-3.5 h-3.5 text-[#9E532E]" />
+                <span>~{eta.estimatedMinutes}m</span>
+              </span>
 
               <button
                 type="button"
@@ -479,15 +475,15 @@ function Menu() {
                   setOrdersDrawerOpen(true);
                   syncSavedOrders();
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#17171A] hover:bg-[#2A2A30] text-white px-3 py-1.5 text-[11px] font-semibold shadow-sm transition"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#56321F] hover:bg-[#432617] text-white px-3.5 py-1.5 text-xs font-semibold shadow-sm transition"
               >
-                <ReceiptText className="w-3.5 h-3.5 text-[#F7DEC4]" />
+                <ReceiptText className="w-3.5 h-3.5 text-[#EED7C5]" />
                 <span>
                   {activeOrders.length > 0
-                    ? `Orders · ${activeOrders.length} Live`
+                    ? `Orders · ${activeOrders.length}`
                     : recentOrders.length > 0
                     ? `Orders (${recentOrders.length})`
-                    : 'My Orders'}
+                    : 'Orders'}
                 </span>
                 {activeOrders.length > 0 && (
                   <span className="w-2 h-2 rounded-full bg-emerald-400 pulse-dot" />
@@ -496,337 +492,331 @@ function Menu() {
             </div>
           </div>
 
-          {/* PHICAFE-STYLE BIG POP-OUT ARTWORK + EDITORIAL WELCOME BOX */}
-          <div className="mt-12 sm:mt-14 relative rounded-[30px] bg-gradient-to-b from-[#24201D] to-[#17171A] text-white border border-white/10 px-6 pb-6 pt-1 shadow-crevio text-center overflow-visible">
-            {/* Giant Brew & Beans Illustration breaking above top border */}
-            <div className="-mt-14 sm:-mt-16 flex justify-center relative z-20 pointer-events-none">
-              <HeroCoffeeShowcaseArtwork className="float-gentle" />
+          {/* Editorial Headline (Matching 1st reference image) */}
+          <div className="mt-5 pr-28 sm:pr-40">
+            <h1 className="font-display font-bold text-[34px] sm:text-[42px] leading-[1.03] tracking-[-0.025em] text-[#2C1A11]">
+              Good coffee
+              <span className="block text-[#9E532E]">good mood</span>
+            </h1>
+            <p className="text-xs sm:text-sm text-[#7D6657] mt-2 leading-relaxed max-w-[230px] sm:max-w-xs">
+              Crafted to brighten your day — quick counter pickup with zero lines.
+            </p>
+          </div>
+
+          {/* CURVED ESPRESSO WELCOME DASHBOARD WITH HOVERING COFFEE CUP ON TOP SEAM */}
+          <div className="mt-10 sm:mt-12 relative rounded-[30px] bg-[#56321F] text-white p-5 sm:p-6 shadow-crevio">
+            {/* Hovering real Latte Cup & Saucer photo straddling the cream-to-brown boundary */}
+            <div className="absolute -top-20 sm:-top-24 right-3 sm:right-5 w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden border-[5px] border-[#FAF3EC] shadow-[0_18px_36px_-10px_rgba(44,26,17,0.45)] bg-[#F7EFE7]">
+              <img
+                src="/images/hero-latte.jpg"
+                alt="Freshly poured specialty latte"
+                className="w-full h-full object-cover scale-110"
+              />
             </div>
 
-            <div className="relative z-10 -mt-1 space-y-1.5">
-              <span className="inline-block font-mono text-[10px] uppercase tracking-[0.22em] text-[#F7DEC4]">
-                Welcome to {cafe.cafe_name}
-              </span>
-              <h2 className="font-display font-bold text-xl sm:text-2xl tracking-[-0.025em] text-white leading-tight">
-                Crafted fresh,{' '}
-                <span className="font-serif italic font-semibold text-[#F7DEC4]">
-                  poured every cup.
-                </span>
-              </h2>
-              <p className="text-xs text-stone-300 max-w-sm mx-auto leading-relaxed">
-                Order at your pace, follow live kitchen prep, and pick up when your token chimes.
-              </p>
+            <div className="pr-36 sm:pr-44 space-y-3">
+              {primaryActiveOrder ? (
+                <>
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.14em] text-[#EED7C5] bg-white/10 px-2.5 py-1 rounded-full">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 pulse-dot" />
+                    Token #{primaryActiveOrder.token_no || primaryActiveOrder.id} Live
+                  </span>
+                  <p className="font-display font-semibold text-base sm:text-lg leading-snug">
+                    {primaryActiveOrder.status === 'ready'
+                      ? 'Your order is ready at the counter!'
+                      : 'Your order is in the kitchen queue.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenOrderPass(primaryActiveOrder)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#9E532E] hover:bg-[#B26037] text-white px-4 py-2 text-xs font-semibold shadow-sm transition"
+                  >
+                    <span>View Live Pass</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="font-display font-semibold text-base sm:text-xl leading-snug text-[#FAF3EC]">
+                    Welcome to your{' '}
+                    <span className="italic text-[#EED7C5]">favorite</span> coffee spot.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      menuSectionRef.current?.scrollIntoView({ behavior: 'smooth' })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#9E532E] hover:bg-[#B26037] text-white px-4 py-2 text-xs font-semibold shadow-sm transition"
+                  >
+                    <span>Explore Menu</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
       </header>
 
-      {/* OVERLAPPING CRISP WHITE STUDIO SHEET */}
-      <div className="relative z-10 -mt-6 rounded-t-[32px] bg-[#FFFFFF] border-t border-white shadow-sheet min-h-[60vh]">
-        <div className="max-w-2xl mx-auto px-4 pt-5 pb-6 space-y-4">
-          {/* Live Active Orders Strip — keeps previous & concurrent orders immediately accessible */}
-          {activeOrders.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between px-1">
-                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8D5B32] font-semibold">
-                  Your Live Orders ({activeOrders.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOrdersDrawerOpen(true);
-                    syncSavedOrders();
-                  }}
-                  className="text-[11px] font-semibold text-[#17171A] underline underline-offset-2"
-                >
-                  All Orders ({recentOrders.length})
-                </button>
-              </div>
-              <div className="flex gap-2.5 overflow-x-auto hide-scrollbar pb-0.5">
-                {activeOrders.map((ord) => {
-                  const isReady = ord.status === 'ready';
-                  const isPreparing = ord.status === 'preparing';
-                  return (
-                    <button
-                      key={ord.id}
-                      type="button"
-                      onClick={() => handleOpenOrderPass(ord)}
-                      className={`shrink-0 min-w-[230px] flex-1 rounded-2xl p-3 border text-left transition flex items-center justify-between gap-3 ${
-                        isReady
-                          ? 'bg-[#E5F7EC] border-[#A7DFBE] text-[#0E2E1C]'
-                          : 'bg-[#FCF1E4] border-[#F0D3B5] text-[#17171A]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                            isReady ? 'bg-emerald-600 text-white' : 'bg-[#17171A] text-[#F7DEC4]'
-                          }`}
-                        >
-                          {isReady ? (
-                            <BellRing className="w-4 h-4" />
-                          ) : isPreparing ? (
-                            <ChefHat className="w-4 h-4" />
-                          ) : (
-                            <Clock className="w-4 h-4" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono font-bold text-sm">
-                              #{ord.token_no || ord.id}
-                            </span>
-                            <span className="text-[11px] font-bold uppercase tracking-wide truncate">
-                              {isReady
-                                ? 'Ready at Counter'
-                                : isPreparing
-                                ? 'Being Crafted'
-                                : 'Paid & Queued'}
-                            </span>
-                          </div>
-                          <p className="text-[11px] opacity-80 truncate">
-                            {(ord.items || []).map((i) => `${i.qty}× ${i.name}`).join(', ') ||
-                              `₹${Number(ord.total_amount || 0).toFixed(0)}`}
-                          </p>
-                        </div>
-                      </div>
-                      <ArrowRight className="w-4 h-4 shrink-0 opacity-70" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Returning Guest Quick Welcome Pill */}
-          {customerName && (
-            <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#FAF7F2] border border-[#EAE5DC] px-4 py-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-full bg-[#F7DEC4] text-[#7A512E] flex items-center justify-center shrink-0">
-                  <User className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#17171A] truncate">
-                    Welcome back, {customerName}
-                  </p>
-                  <p className="text-[11px] font-mono text-[#7B7E87] truncate">
-                    {whatsappNumber ? `+${whatsappNumber}` : 'Express checkout saved'}
-                  </p>
-                </div>
-              </div>
-              <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.14em] px-2.5 py-1 rounded-full bg-[#EFECE3] text-[#5E5247] font-semibold">
-                Express
+      {/* MAIN MENU SECTION */}
+      <div ref={menuSectionRef} className="max-w-2xl mx-auto px-4 pt-4 space-y-5">
+        {/* Live Active Orders Strip (whenever multiple orders are open) */}
+        {activeOrders.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between px-1">
+              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9E532E] font-semibold">
+                Active Orders ({activeOrders.length})
               </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOrdersDrawerOpen(true);
+                  syncSavedOrders();
+                }}
+                className="text-xs font-semibold text-[#56321F] underline underline-offset-2"
+              >
+                All Orders ({recentOrders.length})
+              </button>
             </div>
-          )}
-
-          {/* Unified Search + Icon Category Filters */}
-          <div className="space-y-3">
-            <div className="relative">
-              <Search className="w-4 h-4 text-[#7B7E87] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search coffee, dosa, snacks…"
-                className="w-full bg-[#F6F5F1] border border-[#E8E3DA] text-[#17171A] placeholder:text-[#8E9299] rounded-2xl pl-10 pr-10 py-3 text-sm font-medium focus:outline-none focus:bg-white focus:border-[#17171A] transition"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="w-7 h-7 rounded-full hover:bg-[#EAE5DC] text-[#6B6F76] flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2"
-                  aria-label="Clear search"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-0.5">
-              {categories.map((cat) => {
-                const active = selectedCategory === cat;
-                const CatIcon = getCategoryIcon(cat);
+            <div className="flex gap-2.5 overflow-x-auto hide-scrollbar pb-0.5">
+              {activeOrders.map((ord) => {
+                const isReady = ord.status === 'ready';
+                const isPreparing = ord.status === 'preparing';
                 return (
                   <button
-                    key={cat}
+                    key={ord.id}
                     type="button"
-                    onClick={() => setSelectedCategory(cat)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all border ${
-                      active
-                        ? 'bg-[#17171A] text-white border-[#17171A] shadow-sm'
-                        : 'bg-[#F6F5F1] text-[#555861] border-[#EAE5DC] hover:bg-[#EFECE3] hover:text-[#17171A]'
+                    onClick={() => handleOpenOrderPass(ord)}
+                    className={`shrink-0 min-w-[230px] flex-1 rounded-2xl p-3 border text-left transition flex items-center justify-between gap-3 shadow-sm ${
+                      isReady
+                        ? 'bg-[#E5F7EC] border-[#A7DFBE] text-[#0E2E1C]'
+                        : 'bg-white border-[#E8D8C8] text-[#2C1A11]'
                     }`}
                   >
-                    <CatIcon className={`w-3.5 h-3.5 ${active ? 'text-[#F7DEC4]' : 'text-[#7A512E]'}`} />
-                    <span>{cat}</span>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          isReady ? 'bg-emerald-600 text-white' : 'bg-[#9E532E] text-white'
+                        }`}
+                      >
+                        {isReady ? (
+                          <BellRing className="w-4 h-4" />
+                        ) : isPreparing ? (
+                          <ChefHat className="w-4 h-4" />
+                        ) : (
+                          <Clock className="w-4 h-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-bold text-sm">
+                            #{ord.token_no || ord.id}
+                          </span>
+                          <span className="text-[11px] font-bold uppercase tracking-wide truncate">
+                            {isReady
+                              ? 'Ready for Pickup'
+                              : isPreparing
+                              ? 'Being Crafted'
+                              : 'Queued'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] opacity-80 truncate">
+                          {(ord.items || []).map((i) => `${i.qty}× ${i.name}`).join(', ') ||
+                            `₹${Number(ord.total_amount || 0).toFixed(0)}`}
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 shrink-0 opacity-70" />
                   </button>
                 );
               })}
             </div>
           </div>
+        )}
 
-          {/* Two-Tone Editorial Section Header */}
-          <div className="flex items-end justify-between gap-2 pt-1">
-            <div>
-              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8E9299]">
-                — Counter Menu —
-              </span>
-              <h2 className="font-display font-bold text-xl tracking-[-0.025em] text-[#17171A] mt-0.5">
-                Made fresh,{' '}
-                <span className="text-[#8E9299] font-semibold">ready at the bar.</span>
-              </h2>
-            </div>
-            <span className="font-mono text-[11px] font-semibold text-[#6B6F76] bg-[#FAF7F2] border border-[#EAE5DC] px-2.5 py-1 rounded-full shrink-0 font-tabular">
-              {String(filteredItems.length).padStart(2, '0')} ITEMS
-            </span>
+        {/* Search + Warm Category Filters */}
+        <div className="space-y-3">
+          <div className="relative">
+            <Search className="w-4 h-4 text-[#7D6657] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search coffee, dosa, snacks…"
+              className="w-full bg-white border border-[#E8D8C8] text-[#2C1A11] placeholder:text-[#9E8A7B] rounded-full pl-10 pr-10 py-3 text-sm font-medium shadow-sm focus:outline-none focus:border-[#9E532E] transition"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="w-7 h-7 rounded-full hover:bg-[#EFE2D5] text-[#7D6657] flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          {/* Menu Items Stack */}
-          <main className="space-y-3.5">
-            {filteredItems.map((item) => {
-              const qty = cart[item.id]?.qty || 0;
-              const pref = itemCustomizations[item.id];
+          <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-0.5">
+            {categories.map((cat) => {
+              const active = selectedCategory === cat;
+              const CatIcon = getCategoryIcon(cat);
               return (
-                <article
-                  key={item.id}
-                  className="bg-white rounded-3xl p-4 border border-[#EAE5DC] shadow-sm hover:shadow-crevio hover:border-[#DEC9B3] transition-all flex items-center justify-between gap-4"
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all border ${
+                    active
+                      ? 'bg-[#9E532E] text-white border-[#9E532E] shadow-sm'
+                      : 'bg-white text-[#56321F] border-[#E8D8C8] hover:bg-[#EFE2D5]'
+                  }`}
                 >
-                  {/* Left: Strictly Aligned Metadata, Heading, Description, Price & Customize */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`w-3.5 h-3.5 rounded-[4px] border-[1.5px] flex items-center justify-center shrink-0 ${
-                          item.is_veg ? 'border-emerald-600' : 'border-red-600'
-                        }`}
-                        title={item.is_veg ? 'Vegetarian' : 'Non-Vegetarian'}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            item.is_veg ? 'bg-emerald-600' : 'bg-red-600'
-                          }`}
-                        />
-                      </span>
-                      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[#7B7E87] truncate">
-                        {item.category}
-                      </span>
-                      <span className="inline-flex items-center gap-1 font-mono text-[10px] font-medium text-[#8D5B32] shrink-0">
-                        <Clock className="w-3 h-3" />
-                        {item.prep_minutes}m
-                      </span>
-                    </div>
+                  <CatIcon className={`w-3.5 h-3.5 ${active ? 'text-[#EED7C5]' : 'text-[#9E532E]'}`} />
+                  <span>{cat}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-                    <h3 className="font-display font-bold text-[16px] sm:text-[17px] leading-snug tracking-[-0.015em] text-[#17171A] mt-1.5">
+        {/* Section Heading */}
+        <div className="flex items-end justify-between gap-2">
+          <h2 className="font-display font-bold text-xl text-[#2C1A11]">
+            Fresh from the bar
+          </h2>
+          <span className="font-mono text-[11px] font-semibold text-[#7D6657]">
+            {filteredItems.length} items
+          </span>
+        </div>
+
+        {/* 2-COLUMN PHOTO MENU GRID (Simple, Fast & Visual) */}
+        <main className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+          {filteredItems.map((item) => {
+            const qty = cart[item.id]?.qty || 0;
+            const pref = itemCustomizations[item.id];
+            return (
+              <article
+                key={item.id}
+                className="bg-white rounded-[24px] p-2.5 border border-[#EFE3D7] shadow-card flex flex-col justify-between group transition hover:border-[#9E532E]/40"
+              >
+                <div>
+                  {/* Real Stock Photograph Thumbnail */}
+                  <button
+                    type="button"
+                    onClick={() => openItemDetailSheet(item)}
+                    className="w-full aspect-[4/3] rounded-2xl overflow-hidden bg-[#EFE2D5] relative block text-left"
+                  >
+                    <CafeItemPhoto
+                      item={item}
+                      className="transition-transform duration-300 group-hover:scale-105"
+                    />
+                    <span
+                      className="absolute top-2 left-2 w-5 h-5 rounded-md bg-white/95 backdrop-blur flex items-center justify-center shadow-sm"
+                      title={item.is_veg ? 'Veg' : 'Non-Veg'}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          item.is_veg ? 'bg-emerald-600' : 'bg-red-600'
+                        }`}
+                      />
+                    </span>
+                    <span className="absolute top-2 right-2 rounded-full bg-white/95 backdrop-blur px-2 py-0.5 font-mono text-[10px] font-semibold text-[#2C1A11] shadow-sm">
+                      {item.prep_minutes}m
+                    </span>
+                  </button>
+
+                  {/* Title & 1-Line Flavor Description */}
+                  <div
+                    onClick={() => openItemDetailSheet(item)}
+                    className="px-1 pt-2.5 cursor-pointer"
+                  >
+                    <h3 className="font-display font-bold text-[14px] sm:text-[15px] text-[#2C1A11] leading-snug line-clamp-1">
                       {item.name}
                     </h3>
+                    <p className="text-[11px] text-[#7D6657] line-clamp-1 mt-0.5">
+                      {pref ? `${pref.primary} · ${pref.secondary}` : item.description || item.category}
+                    </p>
+                  </div>
+                </div>
 
-                    {item.description && (
-                      <p className="text-[13px] text-[#6E717A] mt-1 line-clamp-2 leading-relaxed">
-                        {item.description}
-                      </p>
-                    )}
+                {/* Price + 1-Tap Add or Stepper */}
+                <div className="px-1 pt-2.5 pb-0.5 flex items-center justify-between gap-2">
+                  <span className="font-mono font-bold text-sm text-[#2C1A11] font-tabular">
+                    ₹{Number(item.price).toFixed(0)}
+                  </span>
 
-                    <div className="mt-3 flex items-center gap-2.5 flex-wrap">
-                      <span className="font-mono font-bold text-[15px] text-[#17171A] font-tabular">
-                        ₹{Number(item.price).toFixed(0)}
+                  {qty === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => addItem(item)}
+                      className="w-8 h-8 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white flex items-center justify-center shadow-sm transition active:scale-95"
+                      aria-label={`Add ${item.name}`}
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <div className="h-8 flex items-center bg-[#2C1A11] text-white rounded-full px-1 shadow-sm">
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item)}
+                        className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition"
+                        aria-label={`Remove ${item.name}`}
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="w-5 text-center font-mono font-bold text-xs font-tabular">
+                        {qty}
                       </span>
                       <button
                         type="button"
-                        onClick={() => openCustomizeSheet(item)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF7F2] hover:bg-[#EFECE3] border border-[#E7E1D6] text-[11px] font-semibold text-[#4B4D54] transition"
+                        onClick={() => addItem(item)}
+                        className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition"
+                        aria-label={`Add more ${item.name}`}
                       >
-                        <SlidersHorizontal className="w-3 h-3 text-[#8D5B32]" />
-                        <span>{pref ? 'Customized' : 'Customize'}</span>
+                        <Plus className="w-3 h-3" />
                       </button>
                     </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </main>
 
-                    {pref && (
-                      <p className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[#7A512E] bg-[#FCF1E4] px-2.5 py-0.5 rounded-full">
-                        {pref.primary} · {pref.secondary}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Right: Crevio Warm Arch Artwork Tile + Anchored Stepper Pill */}
-                  <div className="w-[106px] shrink-0 flex flex-col items-center">
-                    <div className="w-[104px] h-[90px] rounded-2xl bg-gradient-to-b from-[#FAF5EE] to-[#F7DEC4]/55 border border-[#EFE3D4] flex items-center justify-center p-1.5 overflow-hidden">
-                      <CafeItemArtwork item={item} size="card" />
-                    </div>
-
-                    <div className="-mt-4 relative z-10">
-                      {qty === 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => addItem(item)}
-                          className="h-8 px-4 rounded-full bg-white hover:bg-[#17171A] text-[#17171A] hover:text-white border border-[#DCD4C8] hover:border-[#17171A] font-display font-bold text-xs shadow-sm transition-all flex items-center gap-1 active:scale-95"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          Add
-                        </button>
-                      ) : (
-                        <div className="h-8 flex items-center bg-[#17171A] text-white rounded-full px-1 shadow-pill">
-                          <button
-                            type="button"
-                            onClick={() => removeItem(item)}
-                            className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-white/15 transition"
-                            aria-label={`Remove ${item.name}`}
-                          >
-                            <Minus className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="w-6 text-center font-mono font-bold text-xs font-tabular">
-                            {qty}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => addItem(item)}
-                            className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-white/15 transition"
-                            aria-label={`Add more ${item.name}`}
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-
-            {filteredItems.length === 0 && (
-              <div className="text-center py-14 rounded-3xl bg-[#FAF7F2] border border-[#EAE5DC]">
-                <p className="text-sm font-medium text-[#6E717A]">
-                  No items match "{searchQuery}" in this category.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedCategory('All');
-                    setSearchQuery('');
-                  }}
-                  className="mt-3 px-4 py-2 rounded-full bg-[#17171A] text-white text-xs font-semibold"
-                >
-                  Show All Items
-                </button>
-              </div>
-            )}
-          </main>
-        </div>
+        {filteredItems.length === 0 && (
+          <div className="text-center py-12 rounded-3xl bg-white border border-[#E8D8C8]">
+            <p className="text-sm font-medium text-[#7D6657]">
+              No items match "{searchQuery}".
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory('All');
+                setSearchQuery('');
+              }}
+              className="mt-3 px-5 py-2 rounded-full bg-[#9E532E] text-white text-xs font-semibold"
+            >
+              Show All Items
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* FLOATING CREVIO MONOCHROME BAG BAR */}
+      {/* FLOATING ESPRESSO CART BAR */}
       {totalItems > 0 && (
         <div className="fixed bottom-4 left-4 right-4 z-30 max-w-2xl mx-auto">
           <button
             type="button"
             onClick={() => setCheckoutOpen(true)}
-            className="w-full bg-[#17171A] hover:bg-[#242429] text-white rounded-full p-2.5 pl-3.5 shadow-pill border border-white/10 flex items-center justify-between transition active:scale-[0.99]"
+            className="w-full bg-[#2C1A11] hover:bg-[#3A2217] text-white rounded-full p-2.5 pl-3.5 shadow-pill flex items-center justify-between transition active:scale-[0.99]"
           >
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-[#F7DEC4] text-[#17171A] flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-full bg-[#EED7C5] text-[#2C1A11] flex items-center justify-center shrink-0">
                 <ShoppingBag className="w-4 h-4" />
               </div>
               <div className="text-left">
-                <p className="text-[11px] font-mono uppercase tracking-[0.1em] text-stone-300">
+                <p className="text-[11px] font-mono uppercase tracking-[0.08em] text-[#EED7C5]">
                   {totalItems} {totalItems === 1 ? 'Item' : 'Items'} · ~{eta.estimatedMinutes}m wait
                 </p>
                 <p className="font-mono font-bold text-base text-white font-tabular">
@@ -835,7 +825,7 @@ function Menu() {
               </div>
             </div>
 
-            <span className="inline-flex items-center gap-1.5 bg-[#F7DEC4] text-[#17171A] px-5 py-2.5 rounded-full font-display font-bold text-xs sm:text-sm">
+            <span className="inline-flex items-center gap-1.5 bg-[#9E532E] text-white px-5 py-2.5 rounded-full font-sans font-bold text-xs sm:text-sm">
               Checkout
               <ArrowRight className="w-4 h-4" />
             </span>
@@ -843,60 +833,62 @@ function Menu() {
         </div>
       )}
 
-      {/* CREVIO ARCH CUSTOMIZE DRAWER */}
-      {customizingItem && customizeOpts && (
+      {/* ITEM DETAIL & SIMPLE CUSTOMIZATION SHEET (Reference Image 1 Right / Image 2 Right) */}
+      {detailItem && detailOpts && (
         <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center">
-          <div className="bg-white w-full sm:max-w-md rounded-t-[32px] sm:rounded-[32px] overflow-hidden shadow-2xl">
-            {/* Upper Peach Arch Stage with Watermark & Illustration */}
-            <div className="relative bg-gradient-to-b from-[#F7DEC4] to-[#F3CFAF] pt-5 pb-10 px-6 text-center overflow-hidden">
+          <div className="bg-[#FAF3EC] w-full sm:max-w-md rounded-t-[32px] sm:rounded-[32px] overflow-hidden shadow-2xl">
+            {/* Warm Espresso Photo Stage */}
+            <div className="relative bg-[#56321F] pt-4 pb-8 px-6">
               <button
                 type="button"
-                onClick={() => setCustomizingItem(null)}
-                className="w-9 h-9 rounded-full bg-white/75 hover:bg-white text-[#17171A] flex items-center justify-center absolute right-4 top-4 z-20 transition"
-                aria-label="Close customization"
+                onClick={() => setDetailItem(null)}
+                className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-[#2C1A11] flex items-center justify-center ml-auto mb-3 shadow-sm transition"
+                aria-label="Close details"
               >
                 <X className="w-4 h-4" />
               </button>
-
-              <span
-                className="pointer-events-none select-none font-display font-extrabold text-[44px] leading-none tracking-[-0.04em] text-white/50 uppercase block"
-                aria-hidden="true"
-              >
-                {customizingItem.category?.split(' ')[0] || 'CRAFT'}
-              </span>
-
-              <div className="-mt-4 flex justify-center relative z-10">
-                <CafeItemArtwork item={customizingItem} size="hero" />
+              <div className="w-full h-48 rounded-3xl overflow-hidden border-4 border-[#FAF3EC]/90 shadow-xl">
+                <CafeItemPhoto item={detailItem} />
               </div>
             </div>
 
-            {/* White Rounded Overlapping Sheet */}
-            <div className="-mt-6 relative z-20 bg-white rounded-t-[30px] px-6 pt-6 pb-6 space-y-5">
-              <div className="text-center">
-                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8D5B32]">
-                  {customizingItem.category} · ~{customizingItem.prep_minutes}m
-                </span>
-                <h3 className="font-display font-bold text-xl text-[#17171A] mt-1">
-                  Customize {customizingItem.name}
+            {/* White Rounded Sheet */}
+            <div className="-mt-4 relative z-10 bg-[#FAF3EC] rounded-t-[28px] px-6 pt-5 pb-6 space-y-4">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9E532E] font-semibold">
+                    {detailItem.category} · ~{detailItem.prep_minutes}m prep
+                  </span>
+                  <span className="font-mono font-bold text-lg text-[#2C1A11] font-tabular">
+                    ₹{Number(detailItem.price).toFixed(0)}
+                  </span>
+                </div>
+                <h3 className="font-display font-bold text-xl text-[#2C1A11] mt-1">
+                  {detailItem.name}
                 </h3>
+                {detailItem.description && (
+                  <p className="text-xs text-[#7D6657] mt-1 leading-relaxed">
+                    {detailItem.description}
+                  </p>
+                )}
               </div>
 
               <div>
-                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#7B7E87] mb-2">
-                  {customizeOpts.primaryLabel}
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#7D6657] mb-2">
+                  {detailOpts.primaryLabel}
                 </p>
                 <div className="grid grid-cols-3 gap-2">
-                  {customizeOpts.primaryChoices.map((choice) => {
+                  {detailOpts.primaryChoices.map((choice) => {
                     const active = customChoicePrimary === choice;
                     return (
                       <button
                         key={choice}
                         type="button"
                         onClick={() => setCustomChoicePrimary(choice)}
-                        className={`py-2.5 px-2 rounded-full text-xs font-semibold border transition ${
+                        className={`py-2.5 px-2 rounded-2xl text-xs font-semibold border transition ${
                           active
-                            ? 'bg-[#EFECE3] border-[#D6CBB8] text-[#17171A]'
-                            : 'bg-white border-[#E5E7EB] text-[#6B6F76] hover:border-[#17171A]/30'
+                            ? 'bg-[#2C1A11] border-[#2C1A11] text-white'
+                            : 'bg-white border-[#E8D8C8] text-[#56321F] hover:border-[#9E532E]'
                         }`}
                       >
                         {choice}
@@ -907,21 +899,21 @@ function Menu() {
               </div>
 
               <div>
-                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#7B7E87] mb-2">
-                  {customizeOpts.secondaryLabel}
+                <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#7D6657] mb-2">
+                  {detailOpts.secondaryLabel}
                 </p>
                 <div className="grid grid-cols-3 gap-2">
-                  {customizeOpts.secondaryChoices.map((choice) => {
+                  {detailOpts.secondaryChoices.map((choice) => {
                     const active = customChoiceSecondary === choice;
                     return (
                       <button
                         key={choice}
                         type="button"
                         onClick={() => setCustomChoiceSecondary(choice)}
-                        className={`py-2.5 px-2 rounded-full text-xs font-semibold border transition ${
+                        className={`py-2.5 px-2 rounded-2xl text-xs font-semibold border transition ${
                           active
-                            ? 'bg-[#EFECE3] border-[#D6CBB8] text-[#17171A]'
-                            : 'bg-white border-[#E5E7EB] text-[#6B6F76] hover:border-[#17171A]/30'
+                            ? 'bg-[#2C1A11] border-[#2C1A11] text-white'
+                            : 'bg-white border-[#E8D8C8] text-[#56321F] hover:border-[#9E532E]'
                         }`}
                       >
                         {choice}
@@ -933,38 +925,38 @@ function Menu() {
 
               <button
                 type="button"
-                onClick={saveCustomization}
-                className="w-full py-3.5 rounded-full bg-[#17171A] hover:bg-[#2A2A30] text-white font-display font-bold text-sm shadow-pill flex items-center justify-center gap-2 transition"
+                onClick={saveCustomizationAndAdd}
+                className="w-full py-3.5 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white font-sans font-bold text-sm shadow-pill flex items-center justify-center gap-2 transition"
               >
                 <span>
-                  {(cart[customizingItem.id]?.qty || 0) > 0
-                    ? 'Save Preference'
-                    : `Add to Order · ₹${Number(customizingItem.price).toFixed(0)}`}
+                  {(cart[detailItem.id]?.qty || 0) > 0
+                    ? 'Update Preference'
+                    : `Add to Bag · ₹${Number(detailItem.price).toFixed(0)}`}
                 </span>
-                <Check className="w-4 h-4 text-[#F7DEC4]" />
+                <Check className="w-4 h-4" />
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* CHECKOUT BOTTOM SHEET */}
+      {/* EXPRESS CHECKOUT BOTTOM SHEET */}
       {checkoutOpen && (
         <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center">
-          <div className="bg-white w-full sm:max-w-lg max-h-[92vh] overflow-y-auto hide-scrollbar rounded-t-[32px] sm:rounded-[32px] shadow-2xl">
-            <div className="sticky top-0 bg-white/95 backdrop-blur border-b border-[#EAE5DC] px-6 py-4 flex items-center justify-between z-10">
+          <div className="bg-[#FAF3EC] w-full sm:max-w-lg max-h-[92vh] overflow-y-auto hide-scrollbar rounded-t-[32px] sm:rounded-[32px] shadow-2xl">
+            <div className="sticky top-0 bg-[#FAF3EC]/95 backdrop-blur border-b border-[#E8D8C8] px-6 py-4 flex items-center justify-between z-10">
               <div>
-                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8D5B32]">
-                  Counter Express Checkout
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9E532E]">
+                  Express Counter Checkout
                 </span>
-                <h2 className="font-display font-bold text-lg text-[#17171A]">
+                <h2 className="font-display font-bold text-lg text-[#2C1A11]">
                   Confirm Order &amp; WhatsApp
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setCheckoutOpen(false)}
-                className="w-9 h-9 rounded-full bg-[#F6F5F1] hover:bg-[#EFECE3] flex items-center justify-center text-[#17171A]"
+                className="w-9 h-9 rounded-full bg-white hover:bg-[#EFE2D5] border border-[#E8D8C8] flex items-center justify-center text-[#2C1A11]"
                 aria-label="Close checkout"
               >
                 <X className="w-4 h-4" />
@@ -973,25 +965,30 @@ function Menu() {
 
             <form onSubmit={handleCheckoutSubmit} className="p-6 space-y-5">
               {/* Cart Recap */}
-              <div className="bg-[#FAF7F2] rounded-2xl p-4 space-y-2.5 border border-[#EAE5DC]">
+              <div className="bg-white rounded-3xl p-4 space-y-2.5 border border-[#E8D8C8]">
                 {cartItems.map((item) => {
                   const pref = itemCustomizations[item.id];
                   return (
                     <div key={item.id} className="flex items-start justify-between gap-3 text-sm">
-                      <div className="min-w-0">
-                        <p className="text-[#17171A] font-semibold">{item.name}</p>
-                        {pref && (
-                          <p className="text-[11px] text-[#7A512E]">
-                            {pref.primary} · {pref.secondary}
-                          </p>
-                        )}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl overflow-hidden bg-[#EFE2D5] shrink-0">
+                          <CafeItemPhoto item={item} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[#2C1A11] font-semibold truncate">{item.name}</p>
+                          {pref && (
+                            <p className="text-[11px] text-[#9E532E] truncate">
+                              {pref.primary} · {pref.secondary}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <div className="flex items-center gap-1 bg-white border border-[#E5DEC9] rounded-full px-1.5 py-0.5">
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <div className="flex items-center gap-1 bg-[#FAF3EC] border border-[#E8D8C8] rounded-full px-1.5 py-0.5">
                           <button
                             type="button"
                             onClick={() => removeItem(item)}
-                            className="w-5 h-5 flex items-center justify-center text-[#5E5247] hover:text-[#17171A]"
+                            className="w-5 h-5 flex items-center justify-center text-[#56321F]"
                           >
                             <Minus className="w-3 h-3" />
                           </button>
@@ -1001,21 +998,21 @@ function Menu() {
                           <button
                             type="button"
                             onClick={() => addItem(item)}
-                            className="w-5 h-5 flex items-center justify-center text-[#5E5247] hover:text-[#17171A]"
+                            className="w-5 h-5 flex items-center justify-center text-[#56321F]"
                           >
                             <Plus className="w-3 h-3" />
                           </button>
                         </div>
-                        <span className="font-mono font-bold text-[#17171A] w-12 text-right font-tabular">
+                        <span className="font-mono font-bold text-[#2C1A11] w-11 text-right font-tabular">
                           ₹{(Number(item.price) * item.qty).toFixed(0)}
                         </span>
                       </div>
                     </div>
                   );
                 })}
-                <div className="pt-2.5 border-t border-[#E5DEC9] flex justify-between items-center font-bold text-[#17171A]">
+                <div className="pt-2.5 border-t border-[#EFE3D7] flex justify-between items-center font-bold text-[#2C1A11]">
                   <span>Total Payable</span>
-                  <span className="font-mono text-lg text-[#17171A] font-tabular">
+                  <span className="font-mono text-lg text-[#9E532E] font-tabular">
                     ₹{totalAmount.toFixed(0)}
                   </span>
                 </div>
@@ -1023,35 +1020,35 @@ function Menu() {
 
               {/* AI Smart Cart Upsells */}
               {upsells.length > 0 && (
-                <div className="bg-[#FCF1E4] border border-[#F2D8BC] rounded-2xl p-4">
-                  <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] font-bold text-[#7A512E] mb-2.5">
-                    <Sparkles className="w-3.5 h-3.5" />
+                <div className="bg-[#EFE2D5] border border-[#E3CCB6] rounded-3xl p-4">
+                  <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] font-bold text-[#56321F] mb-2.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[#9E532E]" />
                     Pairs Best With Your Bag
                   </div>
                   <div className="space-y-2">
                     {upsells.map((u) => (
                       <div
                         key={u.id}
-                        className="bg-white rounded-2xl p-2.5 border border-[#F2E0CE] flex items-center justify-between gap-3"
+                        className="bg-white rounded-2xl p-2.5 border border-[#E8D8C8] flex items-center justify-between gap-3"
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-[#FAF7F2] flex items-center justify-center shrink-0 overflow-hidden">
-                            <CafeItemArtwork item={u} size="card" className="w-9 h-9" />
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <div className="w-10 h-10 rounded-xl bg-[#EFE2D5] shrink-0 overflow-hidden">
+                            <CafeItemPhoto item={u} />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 text-xs">
-                              <span className="font-semibold text-[#17171A] truncate">{u.name}</span>
-                              <span className="font-mono font-bold text-[#8D5B32] shrink-0 font-tabular">
+                              <span className="font-semibold text-[#2C1A11] truncate">{u.name}</span>
+                              <span className="font-mono font-bold text-[#9E532E] shrink-0 font-tabular">
                                 ₹{Number(u.price).toFixed(0)}
                               </span>
                             </div>
-                            <p className="text-[11px] text-[#6E717A] truncate">{u.pitch}</p>
+                            <p className="text-[11px] text-[#7D6657] truncate">{u.pitch}</p>
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => addItem(u)}
-                          className="px-3 py-1.5 rounded-full bg-[#17171A] hover:bg-[#2A2A30] text-white text-xs font-semibold shrink-0 flex items-center gap-1"
+                          className="px-3 py-1.5 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold shrink-0 flex items-center gap-1"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           Add
@@ -1065,26 +1062,26 @@ function Menu() {
               {/* Customer Name & WhatsApp Number */}
               <div className="space-y-3.5">
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-[0.1em] font-semibold text-[#555861] mb-1.5">
+                  <label className="block font-mono text-[11px] uppercase tracking-[0.1em] font-semibold text-[#56321F] mb-1.5">
                     Your Name *
                   </label>
                   <div className="relative">
-                    <User className="w-4 h-4 text-[#7B7E87] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <User className="w-4 h-4 text-[#7D6657] absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       required
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
                       placeholder="e.g., Aarav"
-                      className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[#F6F5F1] border border-[#E8E3DA] focus:bg-white focus:outline-none focus:border-[#17171A] text-sm font-medium"
+                      className="w-full pl-10 pr-4 py-3 rounded-2xl bg-white border border-[#E8D8C8] focus:outline-none focus:border-[#9E532E] text-sm font-medium"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-[0.1em] font-semibold text-[#555861] mb-1.5">
+                  <label className="block font-mono text-[11px] uppercase tracking-[0.1em] font-semibold text-[#56321F] mb-1.5">
                     WhatsApp Number *{' '}
-                    <span className="font-sans font-normal normal-case tracking-normal text-[#8E9299]">
+                    <span className="font-sans font-normal normal-case tracking-normal text-[#7D6657]">
                       (for Token # &amp; ready alert)
                     </span>
                   </label>
@@ -1096,15 +1093,15 @@ function Menu() {
                       value={whatsappNumber}
                       onChange={(e) => setWhatsappNumber(e.target.value)}
                       placeholder="10-digit WhatsApp number"
-                      className="w-full pl-10 pr-4 py-3 rounded-2xl bg-[#F6F5F1] border border-[#E8E3DA] focus:bg-white focus:outline-none focus:border-emerald-700 text-sm font-mono"
+                      className="w-full pl-10 pr-4 py-3 rounded-2xl bg-white border border-[#E8D8C8] focus:outline-none focus:border-emerald-700 text-sm font-mono"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block font-mono text-[11px] uppercase tracking-[0.1em] font-semibold text-[#555861] mb-1.5">
+                  <label className="block font-mono text-[11px] uppercase tracking-[0.1em] font-semibold text-[#56321F] mb-1.5">
                     Kitchen Note{' '}
-                    <span className="font-sans font-normal normal-case tracking-normal text-[#8E9299]">
+                    <span className="font-sans font-normal normal-case tracking-normal text-[#7D6657]">
                       (optional)
                     </span>
                   </label>
@@ -1113,7 +1110,7 @@ function Menu() {
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="e.g., Extra hot, side of coconut chutney"
-                    className="w-full px-4 py-2.5 rounded-2xl bg-[#F6F5F1] border border-[#E8E3DA] focus:bg-white focus:outline-none focus:border-[#17171A] text-sm"
+                    className="w-full px-4 py-2.5 rounded-2xl bg-white border border-[#E8D8C8] focus:outline-none focus:border-[#9E532E] text-sm"
                   />
                 </div>
               </div>
@@ -1124,25 +1121,25 @@ function Menu() {
                 </div>
               )}
 
-              <div className="flex items-center gap-2 text-xs text-[#6E717A]">
-                <ChefHat className="w-4 h-4 text-[#8D5B32] shrink-0" />
+              <div className="flex items-center gap-2 text-xs text-[#7D6657]">
+                <ChefHat className="w-4 h-4 text-[#9E532E] shrink-0" />
                 <span>
                   Kitchen starts immediately after payment · Est. pickup{' '}
-                  <strong className="text-[#17171A]">~{eta.estimatedMinutes} mins</strong>
+                  <strong className="text-[#2C1A11]">~{eta.estimatedMinutes} mins</strong>
                 </span>
               </div>
 
               <button
                 type="submit"
                 disabled={submitting || totalItems === 0}
-                className="w-full py-4 rounded-full bg-[#17171A] hover:bg-[#2A2A30] text-white font-display font-bold text-sm sm:text-base shadow-pill transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                className="w-full py-4 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white font-sans font-bold text-sm sm:text-base shadow-pill transition-all disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 <span>
                   {submitting
                     ? 'Creating Payment Session…'
                     : `Pay ₹${totalAmount.toFixed(0)} & Get Token`}
                 </span>
-                {!submitting && <ArrowRight className="w-4 h-4 text-[#F7DEC4]" />}
+                {!submitting && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
           </div>
@@ -1152,13 +1149,13 @@ function Menu() {
       {/* MY ORDERS & LIVE STATUS DRAWER */}
       {ordersDrawerOpen && (
         <div className="fixed inset-0 z-40 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center">
-          <div className="bg-white w-full sm:max-w-lg max-h-[88vh] overflow-y-auto hide-scrollbar rounded-t-[32px] sm:rounded-[32px] shadow-2xl">
-            <div className="sticky top-0 bg-white/95 backdrop-blur border-b border-[#EAE5DC] px-6 py-4 flex items-center justify-between z-10">
+          <div className="bg-[#FAF3EC] w-full sm:max-w-lg max-h-[88vh] overflow-y-auto hide-scrollbar rounded-t-[32px] sm:rounded-[32px] shadow-2xl">
+            <div className="sticky top-0 bg-[#FAF3EC]/95 backdrop-blur border-b border-[#E8D8C8] px-6 py-4 flex items-center justify-between z-10">
               <div>
-                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8D5B32]">
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9E532E]">
                   Live Token History
                 </span>
-                <h2 className="font-display font-bold text-lg text-[#17171A]">
+                <h2 className="font-display font-bold text-lg text-[#2C1A11]">
                   Your Counter Orders
                 </h2>
               </div>
@@ -1167,7 +1164,7 @@ function Menu() {
                   type="button"
                   onClick={() => syncSavedOrders()}
                   disabled={refreshingOrders}
-                  className="w-9 h-9 rounded-full bg-[#F6F5F1] hover:bg-[#EFECE3] flex items-center justify-center text-[#17171A]"
+                  className="w-9 h-9 rounded-full bg-white hover:bg-[#EFE2D5] border border-[#E8D8C8] flex items-center justify-center text-[#2C1A11]"
                   aria-label="Refresh order statuses"
                 >
                   <RefreshCw className={`w-4 h-4 ${refreshingOrders ? 'animate-spin' : ''}`} />
@@ -1175,7 +1172,7 @@ function Menu() {
                 <button
                   type="button"
                   onClick={() => setOrdersDrawerOpen(false)}
-                  className="w-9 h-9 rounded-full bg-[#F6F5F1] hover:bg-[#EFECE3] flex items-center justify-center text-[#17171A]"
+                  className="w-9 h-9 rounded-full bg-white hover:bg-[#EFE2D5] border border-[#E8D8C8] flex items-center justify-center text-[#2C1A11]"
                   aria-label="Close orders drawer"
                 >
                   <X className="w-4 h-4" />
@@ -1185,13 +1182,14 @@ function Menu() {
 
             <div className="p-5 space-y-3">
               {recentOrders.length === 0 ? (
-                <div className="rounded-3xl bg-[#FAF7F2] border border-[#EAE5DC] p-8 text-center space-y-2">
-                  <ReceiptText className="w-8 h-8 text-[#8D5B32] mx-auto" />
-                  <p className="font-display font-bold text-base text-[#17171A]">
+                <div className="rounded-3xl bg-white border border-[#E8D8C8] p-8 text-center space-y-2">
+                  <ReceiptText className="w-8 h-8 text-[#9E532E] mx-auto" />
+                  <p className="font-display font-bold text-base text-[#2C1A11]">
                     No orders on this phone yet
                   </p>
-                  <p className="text-xs text-[#6E717A]">
-                    Once you pay for an order, your live Token # and past receipts stay right here even when starting a new order.
+                  <p className="text-xs text-[#7D6657]">
+                    Once you pay for an order, your live Token # and past receipts stay right here
+                    even when starting a new order.
                   </p>
                 </div>
               ) : (
@@ -1213,15 +1211,13 @@ function Menu() {
                       className={`rounded-3xl border p-4 space-y-3 transition ${
                         isReady
                           ? 'bg-[#EEFBF3] border-[#A7DFBE]'
-                          : isCompleted
-                          ? 'bg-[#FAF7F2] border-[#EAE5DC]'
-                          : 'bg-white border-[#E5DEC9] shadow-sm'
+                          : 'bg-white border-[#E8D8C8] shadow-sm'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="font-display font-extrabold text-xl text-[#17171A] font-tabular">
+                            <span className="font-display font-bold text-xl text-[#2C1A11] font-tabular">
                               #{ord.token_no || ord.id}
                             </span>
                             <span
@@ -1229,10 +1225,10 @@ function Menu() {
                                 isReady
                                   ? 'bg-emerald-600 text-white'
                                   : isPreparing
-                                  ? 'bg-amber-300 text-[#17171A]'
+                                  ? 'bg-amber-300 text-[#2C1A11]'
                                   : isCompleted
-                                  ? 'bg-[#EFECE3] text-[#5E5247]'
-                                  : 'bg-[#17171A] text-[#F7DEC4]'
+                                  ? 'bg-[#EFE2D5] text-[#56321F]'
+                                  : 'bg-[#56321F] text-[#EED7C5]'
                               }`}
                             >
                               {isReady ? (
@@ -1253,25 +1249,26 @@ function Menu() {
                                 : 'Paid & Queued'}
                             </span>
                           </div>
-                          <p className="text-[11px] font-mono text-[#7B7E87] mt-1">
-                            {ord.customer_name} {timeLabel ? `· ${timeLabel}` : ''}
+                          <p className="text-[11px] font-mono text-[#7D6657] mt-1">
+                            {ord.customer_name} {timeLabel ? `· ${timeLabel}` : ''}{' '}
+                            {ord.whatsapp_number ? `· ${formatDisplayPhone(ord.whatsapp_number)}` : ''}
                           </p>
                         </div>
-                        <span className="font-mono font-bold text-base text-[#17171A] font-tabular">
+                        <span className="font-mono font-bold text-base text-[#2C1A11] font-tabular">
                           ₹{Number(ord.total_amount || 0).toFixed(0)}
                         </span>
                       </div>
 
-                      <div className="text-xs text-[#4B4D54] space-y-1">
+                      <div className="text-xs text-[#56321F] space-y-1">
                         {(ord.items || []).map((item, idx) => (
                           <div key={idx} className="flex justify-between gap-2">
                             <span className="truncate">
-                              <strong className="font-mono text-[#8D5B32] mr-1">
+                              <strong className="font-mono text-[#9E532E] mr-1">
                                 {item.qty}×
                               </strong>
                               {item.name}
                             </span>
-                            <span className="font-mono text-[#7B7E87] shrink-0 font-tabular">
+                            <span className="font-mono text-[#7D6657] shrink-0 font-tabular">
                               ₹{(Number(item.price || 0) * item.qty).toFixed(0)}
                             </span>
                           </div>
@@ -1282,17 +1279,17 @@ function Menu() {
                         <button
                           type="button"
                           onClick={() => handleOpenOrderPass(ord)}
-                          className="flex-1 py-2.5 rounded-full bg-[#17171A] hover:bg-[#2A2A30] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                          className="flex-1 py-2.5 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
                         >
                           <span>{isCompleted ? 'View Receipt' : 'View Live Pass'}</span>
-                          <ArrowRight className="w-3.5 h-3.5 text-[#F7DEC4]" />
+                          <ArrowRight className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleReorderItems(ord)}
-                          className="px-4 py-2.5 rounded-full bg-[#FAF7F2] hover:bg-[#EFECE3] border border-[#E5DEC9] text-[#17171A] text-xs font-semibold flex items-center justify-center gap-1.5 transition"
+                          className="px-4 py-2.5 rounded-full bg-[#FAF3EC] hover:bg-[#EFE2D5] border border-[#E8D8C8] text-[#2C1A11] text-xs font-semibold flex items-center justify-center gap-1.5 transition"
                         >
-                          <RotateCcw className="w-3.5 h-3.5 text-[#8D5B32]" />
+                          <RotateCcw className="w-3.5 h-3.5 text-[#9E532E]" />
                           <span>Reorder</span>
                         </button>
                       </div>
@@ -1305,7 +1302,7 @@ function Menu() {
         </div>
       )}
 
-      {/* Payment Modal (Razorpay or Interactive UPI Demo) */}
+      {/* Payment Modal */}
       <PaymentModal
         checkoutData={checkoutSession}
         onSuccess={handlePaymentSuccess}
