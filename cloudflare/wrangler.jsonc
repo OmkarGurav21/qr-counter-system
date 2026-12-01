@@ -41,6 +41,6 @@
     "WHATSAPP_MODE": "auto",
     "GEMINI_MODEL": "gemini-3.8-flash",
     "APP_PUBLIC_URL": "https://counter.garix.in",
-    "N8N_WHATSAPP_WEBHOOK_URL": "https://extreme-club-zen-gem.trycloudflare.com/webhook/qr-whatsapp"
+    "N8N_WHATSAPP_WEBHOOK_URL": "https://qr-counter-system.onrender.com/api/settings/whatsapp-web/send"
   }
 }
