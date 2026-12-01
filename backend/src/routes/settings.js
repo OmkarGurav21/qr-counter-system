@@ -8,6 +8,7 @@ const {
   getBridgeStatus,
   startWhatsAppBridge,
   disconnectWhatsAppBridge,
+  sendViaWebBridge,
 } = require('../services/whatsappWebBridge');
 
 function resolvePublicMenuUrl(req) {
@@ -135,6 +136,22 @@ router.post('/whatsapp-web/disconnect', async (req, res) => {
   } catch (err) {
     console.error('WhatsApp Web disconnect error:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/settings/whatsapp-web/send - Webhook endpoint for Cloudflare Worker
+router.post('/whatsapp-web/send', async (req, res) => {
+  try {
+    const { recipient, body } = req.body || {};
+    const digits = String(recipient || '').replace(/\D/g, '');
+    if (!digits || !body) {
+      return res.status(400).json({ error: 'recipient and body are required' });
+    }
+    const id = await sendViaWebBridge({ toDigits: digits, body });
+    res.json({ ok: true, id });
+  } catch (err) {
+    console.error('WhatsApp Web send error:', err);
+    res.status(502).json({ error: err.message });
   }
 });
 
