@@ -116,6 +116,9 @@ async function startWhatsAppBridge({ forceNew = false } = {}) {
         auth: state,
         logger: pino({ level: 'silent' }),
         printQRInTerminal: false,
+        browser: ['Garix Cafe', 'Chrome', '120.0.0'],
+        syncFullHistory: false,
+        markOnlineOnConnect: false,
       });
 
       sock.ev.on('creds.update', saveCreds);
