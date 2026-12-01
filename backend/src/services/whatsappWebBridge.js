@@ -7,12 +7,14 @@ const {
   fetchLatestBaileysVersion,
   initAuthCreds,
   BufferJSON,
+  Browsers,
   proto,
 } = require('@whiskeysockets/baileys');
 
 let sock = null;
 let connectionState = 'disconnected'; // 'disconnected' | 'connecting' | 'qr' | 'open' | 'closed'
 let latestQrDataUrl = null;
+let latestPairingCode = null;
 let connectedUser = null;
 let lastError = null;
 let startingPromise = null;
@@ -43,7 +45,11 @@ async function removeDbValue(keyId) {
 }
 
 async function useDbAuthState() {
-  const creds = (await readDbValue('creds')) || initAuthCreds();
+  let creds = await readDbValue('creds');
+  if (!creds || !creds.registered) {
+    await clearDbAuthState().catch(() => {});
+    creds = initAuthCreds();
+  }
 
   return {
     state: {
@@ -89,14 +95,15 @@ async function clearDbAuthState() {
   await db.query('DELETE FROM whatsapp_auth_state');
 }
 
-async function startWhatsAppBridge({ forceNew = false } = {}) {
-  if (startingPromise && !forceNew) return startingPromise;
+async function startWhatsAppBridge({ forceNew = false, phoneNumber = '' } = {}) {
+  if (startingPromise && !forceNew && !phoneNumber) return startingPromise;
 
   startingPromise = (async () => {
     try {
       lastError = null;
+      latestPairingCode = null;
       connectionState = 'connecting';
-      if (forceNew) {
+      if (forceNew || phoneNumber) {
         await clearDbAuthState();
       }
       if (sock) {
@@ -116,7 +123,7 @@ async function startWhatsAppBridge({ forceNew = false } = {}) {
         auth: state,
         logger: pino({ level: 'silent' }),
         printQRInTerminal: false,
-        browser: ['Garix Cafe', 'Chrome', '120.0.0'],
+        browser: Browsers.ubuntu('Chrome'),
         syncFullHistory: false,
         markOnlineOnConnect: false,
       });
@@ -134,6 +141,7 @@ async function startWhatsAppBridge({ forceNew = false } = {}) {
         if (connection === 'open') {
           connectionState = 'open';
           latestQrDataUrl = null;
+          latestPairingCode = null;
           connectedUser = sock?.user?.id || 'connected';
           lastError = null;
           console.log('Embedded WhatsApp Web linked:', connectedUser);
@@ -146,6 +154,7 @@ async function startWhatsAppBridge({ forceNew = false } = {}) {
           connectedUser = null;
           if (loggedOut) {
             latestQrDataUrl = null;
+            latestPairingCode = null;
             await clearDbAuthState().catch(() => {});
           } else {
             setTimeout(() => {
@@ -154,6 +163,15 @@ async function startWhatsAppBridge({ forceNew = false } = {}) {
           }
         }
       });
+
+      const digits = String(phoneNumber || '').replace(/\D/g, '');
+      if (digits) {
+        await new Promise((r) => setTimeout(r, 2000));
+        if (sock && !sock.authState?.creds?.registered) {
+          latestPairingCode = await sock.requestPairingCode(digits);
+          connectionState = 'qr';
+        }
+      }
     } catch (err) {
       lastError = err.message;
       connectionState = 'closed';
@@ -183,6 +201,7 @@ function getBridgeStatus() {
     connected: connectionState === 'open',
     user: connectedUser,
     qrDataUrl: latestQrDataUrl,
+    pairingCode: latestPairingCode,
     lastError,
   };
 }

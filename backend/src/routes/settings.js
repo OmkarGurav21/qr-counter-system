@@ -116,11 +116,12 @@ router.get('/whatsapp-web', (req, res) => {
   res.json(getBridgeStatus());
 });
 
-// POST /api/settings/whatsapp-web/connect - Start/restart embedded WhatsApp Web QR session
+// POST /api/settings/whatsapp-web/connect - Start/restart embedded WhatsApp Web QR or Pairing session
 router.post('/whatsapp-web/connect', async (req, res) => {
   try {
     const forceNew = Boolean(req.body?.forceNew);
-    await startWhatsAppBridge({ forceNew });
+    const phoneNumber = req.body?.phoneNumber ? String(req.body.phoneNumber) : '';
+    await startWhatsAppBridge({ forceNew, phoneNumber });
     res.json(getBridgeStatus());
   } catch (err) {
     console.error('WhatsApp Web connect error:', err);

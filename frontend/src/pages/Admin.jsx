@@ -105,9 +105,11 @@ function Admin() {
     connected: false,
     user: null,
     qrDataUrl: null,
+    pairingCode: null,
     lastError: null,
   });
   const [waConnecting, setWaConnecting] = useState(false);
+  const [waPairPhone, setWaPairPhone] = useState('918329650472');
 
   useEffect(() => {
     loadInitialData();
@@ -1115,6 +1117,16 @@ function Admin() {
               </div>
 
               <div className="flex flex-col items-start sm:items-end gap-3">
+                {waWebStatus.pairingCode && !waWebStatus.connected && (
+                  <div className="px-4 py-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
+                    <p className="text-[11px] text-emerald-700 font-medium mb-1">
+                      Enter in WhatsApp → Linked Devices → Link with phone number
+                    </p>
+                    <p className="font-mono text-2xl font-bold tracking-widest text-emerald-900">
+                      {waWebStatus.pairingCode}
+                    </p>
+                  </div>
+                )}
                 {waWebStatus.qrDataUrl && !waWebStatus.connected && (
                   <img
                     src={waWebStatus.qrDataUrl}
@@ -1122,7 +1134,7 @@ function Admin() {
                     className="w-44 h-44 rounded-2xl border border-stone-200 bg-white p-2"
                   />
                 )}
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {waWebStatus.connected ? (
                     <button
                       type="button"
@@ -1141,23 +1153,49 @@ function Admin() {
                       Disconnect WhatsApp
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        setWaConnecting(true);
-                        try {
-                          const s = await connectWhatsAppWeb(waWebStatus.state === 'closed');
-                          setWaWebStatus(s);
-                        } finally {
-                          setWaConnecting(false);
-                        }
-                      }}
-                      disabled={waConnecting}
-                      className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-1.5"
-                    >
-                      {waConnecting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      {waWebStatus.qrDataUrl ? 'Refresh QR' : 'Link WhatsApp (Show QR)'}
-                    </button>
+                    <>
+                      <input
+                        type="tel"
+                        value={waPairPhone}
+                        onChange={(e) => setWaPairPhone(e.target.value)}
+                        placeholder="91XXXXXXXXXX"
+                        className="w-36 px-3 py-2 rounded-xl border border-stone-200 text-xs font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setWaConnecting(true);
+                          try {
+                            const s = await connectWhatsAppWeb(true, waPairPhone);
+                            setWaWebStatus(s);
+                          } finally {
+                            setWaConnecting(false);
+                          }
+                        }}
+                        disabled={waConnecting || !waPairPhone.trim()}
+                        className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-stone-900 text-white hover:bg-stone-800 disabled:opacity-50 flex items-center gap-1.5"
+                      >
+                        {waConnecting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        Get Pairing Code
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setWaConnecting(true);
+                          try {
+                            const s = await connectWhatsAppWeb(true);
+                            setWaWebStatus(s);
+                          } finally {
+                            setWaConnecting(false);
+                          }
+                        }}
+                        disabled={waConnecting}
+                        className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-1.5"
+                      >
+                        {waConnecting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        {waWebStatus.qrDataUrl ? 'Refresh QR' : 'Show QR'}
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
