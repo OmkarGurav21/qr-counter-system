@@ -5,6 +5,7 @@ import {
   Plus,
   Minus,
   X,
+  Search,
   MessageCircle,
   User,
   ArrowRight,
@@ -504,36 +505,48 @@ export default function MenuPage() {
         <FloatingBean3D className="w-5 h-6 bean-drift-a" rotation={-26} blur />
       </div>
 
-      {/* SECTION 1: IMMERSIVE FULL-VIEWPORT WELCOME HERO WITH 3D COFFEE CUP */}
+      {/* SECTION 1: 2/3RD SCREEN WELCOME SECTION WITH CAFE LOGO */}
       <WelcomeHero
         cafeName={cafe.cafe_name}
-        customerName={customerName}
         estimatedMinutes={eta.estimatedMinutes}
         activeOrdersCount={activeOrders.length}
         totalOrdersCount={recentOrders.length}
         primaryActiveOrder={primaryActiveOrder}
         reduceMotion={reduceMotion}
         scrollY={scrollY}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
         onOpenOrders={() => {
           setOrdersDrawerOpen(true);
           syncSavedOrders();
         }}
         onOpenOrderPass={handleOpenOrderPass}
-        onExploreClick={() =>
-          menuContainerRef.current?.scrollIntoView({
-            behavior: reduceMotion ? 'auto' : 'smooth',
-            block: 'start',
-          })
-        }
       />
 
-      {/* SECTION 2: SCROLL-TRIGGERED DYNAMIC CATEGORY REVEALS */}
+      {/* SECTION 2: MENU SECTION APPEARS IMMEDIATELY BELOW */}
       <main
         ref={menuContainerRef}
-        className="max-w-2xl mx-auto px-4 pt-4 pb-8 space-y-8 relative z-10 scroll-mt-4"
+        className="max-w-2xl mx-auto px-4 pt-2 pb-8 space-y-6 relative z-10 scroll-mt-4"
       >
+        <div className="relative">
+          <Search className="w-4 h-4 text-[#7D6657] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search coffee, dosa, snacks…"
+            className="w-full bg-white border border-[#E8D8C8] text-[#2C1A11] placeholder:text-[#9E8A7B] rounded-full pl-10 pr-10 py-3 text-sm font-medium shadow-sm focus:outline-none focus:border-[#9E532E] transition"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="w-7 h-7 rounded-full hover:bg-[#EFE2D5] text-[#7D6657] flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2"
+              aria-label="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
         <CategoryContainer
           groups={categoryGroups}
           reduceMotion={reduceMotion}
