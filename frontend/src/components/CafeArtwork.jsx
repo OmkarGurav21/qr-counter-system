@@ -212,11 +212,11 @@ export function CaramelBrushUnderline({ className = '' }) {
 /**
  * Minimal architectural rotating counter seal stamp (Nomad footer motif).
  */
-export function CounterSealStamp({ className = '' }) {
+export function CounterSealStamp({ className = '', iconClassName = 'w-5 h-5' }) {
   const uid = useId().replace(/:/g, '');
   const cleanLabel = 'GARIX BREW · COUNTER ORDER · FRESH DAILY · ';
   return (
-    <div className={`relative w-20 h-20 flex items-center justify-center ${className}`}>
+    <div className={`relative flex items-center justify-center ${className || 'w-20 h-20'}`}>
       <svg viewBox="0 0 100 100" className="w-full h-full spin-slow" aria-hidden="true">
         <defs>
           <path
@@ -236,7 +236,7 @@ export function CounterSealStamp({ className = '' }) {
         </text>
       </svg>
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-        <Coffee className="w-5 h-5 text-[#56321F]" />
+        <Coffee className={`text-[#56321F] ${iconClassName}`} />
       </div>
     </div>
   );
