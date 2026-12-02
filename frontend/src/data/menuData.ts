@@ -13,7 +13,7 @@ const CATEGORY_METADATA: Array<{
     accentTint: '#EFE2D5',
   },
   {
-    match: /coffee|chai|tea|hot/i,
+    match: /coffee|chai|tea/i,
     order: 2,
     tagline: 'Slow-brewed South Indian filter decoctions & spiced masala infusions.',
     accentTint: '#F4E6D8',
@@ -25,7 +25,7 @@ const CATEGORY_METADATA: Array<{
     accentTint: '#E9DFD4',
   },
   {
-    match: /plate|dosa|idli|vada|hot/i,
+    match: /plate|dosa|idli|vada/i,
     order: 4,
     tagline: 'Crisp griddled classics & steamed savories served piping hot at the counter.',
     accentTint: '#F2E5D5',

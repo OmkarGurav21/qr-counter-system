@@ -41,6 +41,9 @@ export function ProductCard({
             item={item}
             className="transition-transform duration-300 group-hover:scale-105"
           />
+          {showSignature && (
+            <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/35 to-transparent pointer-events-none" />
+          )}
 
           {/* Veg / Non-Veg Dot */}
           <span
