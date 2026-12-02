@@ -37,6 +37,8 @@ function Kitchen() {
   const [, setTick] = useState(0);
   const soundRef = useRef(soundEnabled);
   const knownStatusRef = useRef(new Map());
+  const hasLoadedRef = useRef(false);
+  const syncInFlightRef = useRef(false);
 
   useEffect(() => {
     soundRef.current = soundEnabled;
@@ -52,19 +54,53 @@ function Kitchen() {
     return () => clearInterval(timer);
   }, []);
 
+  const syncKitchenOrders = async (allowSound = true) => {
+    if (syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
+    try {
+      const data = await getKitchenOrders();
+      const prevMap = knownStatusRef.current;
+      let sawNewOrder = false;
+      let latestChangedStatus = null;
+
+      if (hasLoadedRef.current && allowSound) {
+        for (const o of data) {
+          const prevStatus = prevMap.get(o.id);
+          if (prevStatus === undefined) {
+            sawNewOrder = true;
+          } else if (prevStatus !== o.status) {
+            latestChangedStatus = o.status;
+          }
+        }
+      }
+
+      const nextMap = new Map();
+      data.forEach((o) => nextMap.set(o.id, o.status));
+      knownStatusRef.current = nextMap;
+      hasLoadedRef.current = true;
+      setOrders(data);
+
+      if (soundRef.current) {
+        if (sawNewOrder) playSound('new_order');
+        else if (latestChangedStatus) playSoundForOrderStatus(latestChangedStatus);
+      }
+    } catch (err) {
+      console.error('Failed to fetch kitchen orders:', err);
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  };
+
   useEffect(() => {
-    getKitchenOrders()
-      .then((data) => {
-        const map = new Map();
-        data.forEach((o) => map.set(o.id, o.status));
-        knownStatusRef.current = map;
-        setOrders(data);
-      })
-      .catch((err) => console.error('Failed to fetch kitchen orders:', err));
+    syncKitchenOrders(false);
 
     return subscribeRoom('kitchen', {
-      onConnect: () => setConnected(true),
+      onConnect: () => {
+        setConnected(true);
+        syncKitchenOrders(true);
+      },
       onDisconnect: () => setConnected(false),
+      onSyncNeeded: () => syncKitchenOrders(true),
       events: {
         'new-order': (order) => {
           const isNew = !knownStatusRef.current.has(order.id);
@@ -98,6 +134,15 @@ function Kitchen() {
       },
     });
   }, []);
+
+  // Low-connectivity adaptive polling: fast (4s) when WS is down, gentle safety sync (15s) when live
+  useEffect(() => {
+    const intervalMs = connected ? 15000 : 4000;
+    const id = setInterval(() => {
+      syncKitchenOrders(true);
+    }, intervalMs);
+    return () => clearInterval(id);
+  }, [connected]);
 
   const handleStatusChange = async (orderId, nextStatus) => {
     const prevStatus = knownStatusRef.current.get(orderId);
@@ -175,11 +220,11 @@ function Kitchen() {
           <div className="flex items-center gap-2 bg-white/5 border border-white/10 rounded-full px-3.5 py-1.5 text-xs">
             <span
               className={`w-2.5 h-2.5 rounded-full ${
-                connected ? 'bg-emerald-400 pulse-dot' : 'bg-red-500'
+                connected ? 'bg-emerald-400 pulse-dot' : 'bg-amber-400 animate-pulse'
               }`}
             />
             <span className="text-stone-300 font-medium">
-              {connected ? 'Live Sync' : 'Reconnecting'}
+              {connected ? 'Live Sync' : 'Auto-Sync (4s)'}
             </span>
           </div>
 

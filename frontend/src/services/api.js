@@ -5,10 +5,27 @@ export const SOCKET_ORIGIN = API_ORIGIN || '/';
 
 const api = axios.create({
   baseURL: `${API_ORIGIN}/api`,
+  timeout: 9000,
   headers: {
     'Content-Type': 'application/json',
   },
 });
+
+// Retry idempotent GET requests once on transient network / timeout drops
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const config = error?.config;
+    const isGet = config && String(config.method || 'get').toLowerCase() === 'get';
+    const isTransient = !error?.response || error?.code === 'ECONNABORTED' || error?.response?.status >= 502;
+    if (isGet && isTransient && !config._retried) {
+      config._retried = true;
+      await new Promise((r) => setTimeout(r, 450));
+      return api(config);
+    }
+    return Promise.reject(error);
+  }
+);
 
 export const getQrPngUrl = (targetUrl) =>
   `${API_ORIGIN}/api/settings/qr?format=png&url=${encodeURIComponent(targetUrl)}`;

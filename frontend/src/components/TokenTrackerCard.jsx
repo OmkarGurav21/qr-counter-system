@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { getOrderStatus } from '../services/api';
 import { subscribeRoom } from '../services/realtime';
 import { saveOrderToHistory } from '../services/orderHistory';
 import {
@@ -39,8 +40,10 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
   const [copied, setCopied] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [audioState, setAudioState] = useState('suspended');
+  const [wsConnected, setWsConnected] = useState(false);
   const soundRef = useRef(soundEnabled);
   const lastStatusRef = useRef(initialOrder?.status);
+  const syncInFlightRef = useRef(false);
 
   useEffect(() => {
     soundRef.current = soundEnabled;
@@ -58,23 +61,47 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
     }
   }, [initialOrder?.id]);
 
+  const applyOrderUpdate = (updated) => {
+    if (!updated || updated.id !== order?.id) return;
+    const statusChanged = updated.status && updated.status !== lastStatusRef.current;
+    if (statusChanged) {
+      lastStatusRef.current = updated.status;
+      if (soundRef.current) {
+        playSoundForOrderStatus(updated.status);
+      }
+    }
+    saveOrderToHistory(updated);
+    setOrder(updated);
+  };
+
+  const syncOrderNow = async () => {
+    if (!order?.id || syncInFlightRef.current) return;
+    syncInFlightRef.current = true;
+    try {
+      const data = await getOrderStatus(order.id);
+      if (data?.order) {
+        applyOrderUpdate(data.order);
+      }
+    } catch {
+      // Ignore transient network errors during fallback polling
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  };
+
   useEffect(() => {
     if (!order?.id) return;
     saveOrderToHistory(order);
     return subscribeRoom(`order:${order.id}`, {
+      onConnect: () => {
+        setWsConnected(true);
+        syncOrderNow();
+      },
+      onDisconnect: () => setWsConnected(false),
+      onSyncNeeded: () => syncOrderNow(),
       events: {
         'order-updated': (updated) => {
-          if (updated && updated.id === order.id) {
-            const statusChanged = updated.status && updated.status !== lastStatusRef.current;
-            if (statusChanged) {
-              lastStatusRef.current = updated.status;
-              if (soundRef.current) {
-                playSoundForOrderStatus(updated.status);
-              }
-            }
-            saveOrderToHistory(updated);
-            setOrder(updated);
-          }
+          applyOrderUpdate(updated);
         },
         'whatsapp-dispatched': (log) => {
           if (log && log.order_id === order.id) {
@@ -91,6 +118,16 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
       },
     });
   }, [order?.id]);
+
+  // Low-connectivity adaptive fallback polling (3s if WS down, 10s safety catch-up if connected)
+  useEffect(() => {
+    if (!order?.id || order.status === 'completed') return;
+    const intervalMs = wsConnected ? 10000 : 3000;
+    const timer = setInterval(() => {
+      syncOrderNow();
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [order?.id, order?.status, wsConnected]);
 
   if (!order) return null;
 
@@ -181,8 +218,17 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
             </div>
 
             <div className="relative z-10">
-              <span className="font-mono text-[10px] uppercase tracking-[0.2em] opacity-80 block">
-                Daily Pickup Token
+              <span className="font-mono text-[10px] uppercase tracking-[0.2em] opacity-80 inline-flex items-center gap-1.5">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    isCompleted
+                      ? 'bg-[#7D6657]'
+                      : wsConnected
+                      ? 'bg-emerald-400 pulse-dot'
+                      : 'bg-amber-300 animate-pulse'
+                  }`}
+                />
+                {isCompleted ? 'Daily Pickup Token' : wsConnected ? 'Daily Pickup Token · Live' : 'Daily Pickup Token · Auto-Sync'}
               </span>
               <div className="mt-1 inline-flex items-baseline justify-center gap-1">
                 <span className="font-mono text-3xl opacity-70 font-bold">#</span>

@@ -89,6 +89,8 @@ function Menu() {
   const [ordersDrawerOpen, setOrdersDrawerOpen] = useState(false);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
   const lastKnownStatusesRef = useRef({});
+  const syncOrdersInFlightRef = useRef(false);
+  const [ordersWsLive, setOrdersWsLive] = useState(false);
   const menuSectionRef = useRef(null);
   const [scrollY, setScrollY] = useState(0);
   const [activeDeckIdx, setActiveDeckIdx] = useState(1);
@@ -164,20 +166,31 @@ function Menu() {
       setRecentOrders([]);
       return;
     }
+    if (syncOrdersInFlightRef.current) return;
+    syncOrdersInFlightRef.current = true;
     try {
       setRefreshingOrders(true);
       const targets = ordersList.slice(0, 8);
       const results = await Promise.allSettled(targets.map((o) => getOrderStatus(o.id)));
       let updatedList = ordersList;
+      let changedStatus = null;
       results.forEach((res) => {
         if (res.status === 'fulfilled' && res.value?.order) {
           const fresh = res.value.order;
+          const prevStatus = lastKnownStatusesRef.current[fresh.id];
+          if (fresh.status && prevStatus && fresh.status !== prevStatus) {
+            changedStatus = fresh.status;
+          }
           lastKnownStatusesRef.current[fresh.id] = fresh.status;
           updatedList = saveOrderToHistory(fresh);
         }
       });
+      if (changedStatus) {
+        playSoundForOrderStatus(changedStatus);
+      }
       setRecentOrders(updatedList);
     } finally {
+      syncOrdersInFlightRef.current = false;
       setRefreshingOrders(false);
     }
   };
@@ -247,10 +260,24 @@ function Menu() {
   // Real-time status sync for active orders while browsing /menu
   const activeOrderIdsKey = activeOrders.map((o) => o.id).join(',');
   useEffect(() => {
-    if (!activeOrderIdsKey || completedOrder) return;
+    if (!activeOrderIdsKey || completedOrder) {
+      setOrdersWsLive(false);
+      return;
+    }
     const ids = activeOrderIdsKey.split(',').filter(Boolean);
+    const connectedRooms = new Set();
     const unsubs = ids.map((id) =>
       subscribeRoom(`order:${id}`, {
+        onConnect: () => {
+          connectedRooms.add(id);
+          setOrdersWsLive(true);
+          syncSavedOrders();
+        },
+        onDisconnect: () => {
+          connectedRooms.delete(id);
+          if (connectedRooms.size === 0) setOrdersWsLive(false);
+        },
+        onSyncNeeded: () => syncSavedOrders(),
         events: {
           'order-updated': (updated) => {
             if (!updated || !updated.id) return;
@@ -282,6 +309,16 @@ function Menu() {
       unsubs.forEach((fn) => typeof fn === 'function' && fn());
     };
   }, [activeOrderIdsKey, Boolean(completedOrder)]);
+
+  // Low-connectivity adaptive background sync for active orders on /menu
+  useEffect(() => {
+    if (!activeOrderIdsKey || completedOrder) return;
+    const intervalMs = ordersWsLive ? 15000 : 5000;
+    const timer = setInterval(() => {
+      syncSavedOrders();
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [activeOrderIdsKey, Boolean(completedOrder), ordersWsLive]);
 
   useEffect(() => {
     if (!checkoutOpen || cartItems.length === 0) {

@@ -41,7 +41,7 @@ export class RealtimeHub extends DurableObject {
     const message = JSON.stringify({ event, payload });
     const targets = this.ctx.getWebSockets(room);
     for (const client of targets) {
-      if (client.readyState === WebSocket.OPEN) {
+      if (client.readyState === 1 || client.readyState === WebSocket.OPEN) {
         try {
           client.send(message);
         } catch {
@@ -350,6 +350,7 @@ async function dispatchWhatsApp(env, { orderId = null, recipient, messageType, b
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(8000),
       });
       const json = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(json?.error?.message || `Meta API HTTP ${resp.status}`);
@@ -374,6 +375,7 @@ async function dispatchWhatsApp(env, { orderId = null, recipient, messageType, b
           templateName: templateName || null,
           templateParams,
         }),
+        signal: AbortSignal.timeout(8000),
       });
       const json = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(json?.message || `n8n webhook HTTP ${resp.status}`);
@@ -669,7 +671,7 @@ export default {
     // API Router
     if (pathname.startsWith('/api/')) {
       try {
-        return await handleApi(request, url, env);
+        return await handleApi(request, url, env, ctx);
       } catch (err) {
         console.error('Worker API error:', err);
         return jsonResponse({ error: err.message || 'Internal error' }, 500);
@@ -692,7 +694,7 @@ export default {
   },
 };
 
-async function handleApi(request, url, env) {
+async function handleApi(request, url, env, ctx) {
   const { pathname } = url;
   const method = request.method;
 
@@ -1090,26 +1092,40 @@ async function handleApi(request, url, env) {
     await broadcastEvent(env, 'kitchen', 'new-order', completeOrder);
     await broadcastEvent(env, `order:${orderId}`, 'order-updated', completeOrder);
 
-    const whatsappLog = await dispatchWhatsApp(env, {
-      orderId,
-      recipient: completeOrder.whatsapp_number,
-      messageType: 'receipt',
-      body: buildReceiptMessage(cafeName, completeOrder),
-      templateName: env.WHATSAPP_TEMPLATE_RECEIPT || '',
-      templateParams: [
-        completeOrder.customer_name,
-        `#${completeOrder.token_no}`,
-        cafeName,
-        `₹${Number(completeOrder.total_amount).toFixed(0)}`,
-        `${completeOrder.estimated_minutes} mins`,
-      ],
-    });
+    const runReceiptWhatsApp = async () => {
+      const whatsappLog = await dispatchWhatsApp(env, {
+        orderId,
+        recipient: completeOrder.whatsapp_number,
+        messageType: 'receipt',
+        body: buildReceiptMessage(cafeName, completeOrder),
+        templateName: env.WHATSAPP_TEMPLATE_RECEIPT || '',
+        templateParams: [
+          completeOrder.customer_name,
+          `#${completeOrder.token_no}`,
+          cafeName,
+          `₹${Number(completeOrder.total_amount).toFixed(0)}`,
+          `${completeOrder.estimated_minutes} mins`,
+        ],
+      });
 
-    await env.DB.prepare('UPDATE orders SET whatsapp_receipt_status = ? WHERE id = ?')
-      .bind(whatsappLog.delivery_status, orderId)
-      .run();
+      await env.DB.prepare('UPDATE orders SET whatsapp_receipt_status = ? WHERE id = ?')
+        .bind(whatsappLog.delivery_status, orderId)
+        .run();
+      return whatsappLog;
+    };
 
-    return jsonResponse({ order: await getOrderWithDetails(env, orderId), whatsappLog });
+    if (getWhatsAppMode(env) === 'sandbox') {
+      const whatsappLog = await runReceiptWhatsApp();
+      return jsonResponse({ order: await getOrderWithDetails(env, orderId), whatsappLog });
+    }
+
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(runReceiptWhatsApp().catch((err) => console.error('Async receipt WhatsApp error:', err)));
+    } else {
+      runReceiptWhatsApp().catch((err) => console.error('Async receipt WhatsApp error:', err));
+    }
+
+    return jsonResponse({ order: completeOrder, whatsappPending: true });
   }
 
   const statusMatch = pathname.match(/^\/api\/orders\/(\d+)\/status$/);
@@ -1134,26 +1150,35 @@ async function handleApi(request, url, env) {
       .bind(status, readyAt, completedAt, orderId)
       .run();
 
-    let updated = await getOrderWithDetails(env, orderId);
-    if (status === 'ready' && existing.status !== 'ready') {
-      const settings = await env.DB.prepare('SELECT cafe_name FROM cafe_settings WHERE id = 1').first();
-      const cafeName = settings?.cafe_name || 'Garix Brew & Bite';
-      const readyLog = await dispatchWhatsApp(env, {
-        orderId,
-        recipient: updated.whatsapp_number,
-        messageType: 'ready_alert',
-        body: buildReadyMessage(cafeName, updated),
-        templateName: env.WHATSAPP_TEMPLATE_READY || '',
-        templateParams: [updated.customer_name, `#${updated.token_no}`, cafeName],
-      });
-      await env.DB.prepare('UPDATE orders SET whatsapp_ready_status = ? WHERE id = ?')
-        .bind(readyLog.delivery_status, orderId)
-        .run();
-      updated = await getOrderWithDetails(env, orderId);
-    }
+    const updated = await getOrderWithDetails(env, orderId);
 
+    // Broadcast immediately before any external WhatsApp API/webhook call
     await broadcastEvent(env, 'kitchen', 'order-updated', updated);
     await broadcastEvent(env, `order:${orderId}`, 'order-updated', updated);
+
+    if (status === 'ready' && existing.status !== 'ready') {
+      const runReadyWhatsApp = async () => {
+        const settings = await env.DB.prepare('SELECT cafe_name FROM cafe_settings WHERE id = 1').first();
+        const cafeName = settings?.cafe_name || 'Garix Brew & Bite';
+        const readyLog = await dispatchWhatsApp(env, {
+          orderId,
+          recipient: updated.whatsapp_number,
+          messageType: 'ready_alert',
+          body: buildReadyMessage(cafeName, updated),
+          templateName: env.WHATSAPP_TEMPLATE_READY || '',
+          templateParams: [updated.customer_name, `#${updated.token_no}`, cafeName],
+        });
+        await env.DB.prepare('UPDATE orders SET whatsapp_ready_status = ? WHERE id = ?')
+          .bind(readyLog.delivery_status, orderId)
+          .run();
+      };
+
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(runReadyWhatsApp().catch((err) => console.error('Async ready WhatsApp error:', err)));
+      } else {
+        runReadyWhatsApp().catch((err) => console.error('Async ready WhatsApp error:', err));
+      }
+    }
 
     return jsonResponse(updated);
   }
