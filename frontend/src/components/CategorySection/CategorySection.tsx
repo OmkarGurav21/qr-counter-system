@@ -51,6 +51,7 @@ export function CategorySection({
 
       <ProductGrid
         items={group.items}
+        reduceMotion={reduceMotion}
         cart={cart}
         customizations={customizations}
         onOpenDetail={onOpenDetail}

@@ -1,8 +1,6 @@
-import { motion } from 'framer-motion';
 import { Plus, Minus } from 'lucide-react';
 import { CafeItemPhoto } from '../CafeArtwork';
 import { ProductBadge } from './ProductBadge';
-import { productCardVariants } from '../../animations/motionVariants';
 import { isSignatureItem } from '../../data/menuData';
 import type { ItemCustomization, MenuItem } from '../../types/menu';
 
@@ -26,8 +24,8 @@ export function ProductCard({
   const showSignature = isSignatureItem(item);
 
   return (
-    <motion.article
-      variants={productCardVariants}
+    <article
+      data-product-card
       className="bg-white rounded-[24px] p-2.5 border border-[#EFE3D7] shadow-card flex flex-col justify-between group transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-14px_rgba(44,26,17,0.18)] hover:border-[#9E532E]/40"
     >
       <div>
@@ -125,6 +123,6 @@ export function ProductCard({
           </div>
         )}
       </div>
-    </motion.article>
+    </article>
   );
 }
