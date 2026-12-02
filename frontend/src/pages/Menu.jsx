@@ -227,7 +227,8 @@ function Menu() {
       .filter(Boolean);
     if (elements.length === 0) return;
 
-    const observer = new IntersectionObserver(
+    // 1) Reveal observer: animates category & cards smoothly as soon as they enter bottom of viewport
+    const revealObserver = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           const catName = entry.target.getAttribute('data-cat');
@@ -236,8 +237,13 @@ function Menu() {
             setInViewCats((prev) => (prev[catName] ? prev : { ...prev, [catName]: true }));
           }
         });
+      },
+      { rootMargin: '0px 0px -6% 0px', threshold: 0.04 }
+    );
 
-        // Update active left-rail category to the highest visible section near top
+    // 2) Scroll-spy observer: keeps active left-rail pill matched to the upper-viewport category
+    const spyObserver = new IntersectionObserver(
+      (entries) => {
         const visible = entries
           .filter((e) => e.isIntersecting)
           .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
@@ -249,8 +255,14 @@ function Menu() {
       { rootMargin: '-72px 0px -45% 0px', threshold: 0.12 }
     );
 
-    elements.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    elements.forEach((el) => {
+      revealObserver.observe(el);
+      spyObserver.observe(el);
+    });
+    return () => {
+      revealObserver.disconnect();
+      spyObserver.disconnect();
+    };
   }, [groupedCategories, searchQuery]);
 
   const jumpToCategory = (catName) => {
@@ -578,89 +590,82 @@ function Menu() {
         style={{ transitionDelay: `${Math.min(idx, 5) * 45}ms` }}
         className={`menu-item-reveal ${
           revealed ? 'in-view' : ''
-        } bg-white rounded-[22px] p-2.5 border border-[#EFE3D7] shadow-card flex sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 group hover:shadow-[0_14px_28px_-14px_rgba(44,26,17,0.18)] hover:border-[#9E532E]/40 active:scale-[0.985]`}
+        } bg-white rounded-[22px] p-2.5 border border-[#EFE3D7] shadow-card flex sm:flex-col items-stretch justify-between gap-2.5 sm:gap-0 group hover:shadow-[0_14px_28px_-14px_rgba(44,26,17,0.18)] hover:border-[#9E532E]/40 active:scale-[0.985]`}
       >
-        <div className="flex sm:flex-col items-center sm:items-stretch gap-3 sm:gap-0 min-w-0 flex-1">
-          {/* Stock Dish Photograph */}
-          <button
-            type="button"
-            onClick={() => openItemDetailSheet(item)}
-            className="w-20 h-20 sm:w-full sm:h-auto sm:aspect-[4/3] rounded-2xl overflow-hidden bg-[#EFE2D5] relative shrink-0 block text-left"
+        {/* Stock Dish Photograph */}
+        <button
+          type="button"
+          onClick={() => openItemDetailSheet(item)}
+          className="w-[78px] h-[78px] sm:w-full sm:h-auto sm:aspect-[4/3] rounded-2xl overflow-hidden bg-[#EFE2D5] relative shrink-0 self-center sm:self-auto block text-left"
+        >
+          <CafeItemPhoto
+            item={item}
+            className="transition-transform duration-300 group-hover:scale-105"
+          />
+          <span
+            className="absolute top-1.5 left-1.5 w-4 h-4 rounded-md bg-white/95 backdrop-blur flex items-center justify-center shadow-sm"
+            title={item.is_veg ? 'Veg' : 'Non-Veg'}
           >
-            <CafeItemPhoto
-              item={item}
-              className="transition-transform duration-300 group-hover:scale-105"
-            />
             <span
-              className="absolute top-1.5 left-1.5 w-4 h-4 rounded-md bg-white/95 backdrop-blur flex items-center justify-center shadow-sm"
-              title={item.is_veg ? 'Veg' : 'Non-Veg'}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  item.is_veg ? 'bg-emerald-600' : 'bg-red-600'
-                }`}
-              />
-            </span>
-            <span className="hidden sm:inline-block absolute top-2 right-2 rounded-full bg-white/95 backdrop-blur px-2 py-0.5 font-mono text-[10px] font-semibold text-[#2C1A11] shadow-sm">
-              {item.prep_minutes}m
-            </span>
-          </button>
+              className={`w-1.5 h-1.5 rounded-full ${
+                item.is_veg ? 'bg-emerald-600' : 'bg-red-600'
+              }`}
+            />
+          </span>
+          <span className="hidden sm:inline-block absolute top-2 right-2 rounded-full bg-white/95 backdrop-blur px-2 py-0.5 font-mono text-[10px] font-semibold text-[#2C1A11] shadow-sm">
+            {item.prep_minutes}m
+          </span>
+        </button>
 
-          {/* Title & 1-Line Flavor Description */}
-          <div
-            onClick={() => openItemDetailSheet(item)}
-            className="min-w-0 flex-1 sm:px-1 sm:pt-2.5 cursor-pointer"
-          >
-            <h3 className="font-display font-bold text-[14px] sm:text-[15px] text-[#2C1A11] leading-snug line-clamp-1">
+        {/* Right Info + Bottom Price & Stepper Row */}
+        <div className="min-w-0 flex-1 flex flex-col justify-between sm:px-1 sm:pt-2.5 sm:pb-0.5">
+          <div onClick={() => openItemDetailSheet(item)} className="cursor-pointer">
+            <h3 className="font-display font-bold text-[14px] sm:text-[15px] text-[#2C1A11] leading-snug line-clamp-2">
               {item.name}
             </h3>
             <p className="text-[11px] text-[#7D6657] line-clamp-1 mt-0.5">
               {pref ? `${pref.primary} · ${pref.secondary}` : item.description || `${item.prep_minutes}m prep`}
             </p>
-            <p className="sm:hidden font-mono font-bold text-sm text-[#9E532E] mt-1 font-tabular">
-              ₹{Number(item.price).toFixed(0)}
-            </p>
           </div>
-        </div>
 
-        {/* Price (desktop) + 1-Tap Add or Stepper */}
-        <div className="shrink-0 sm:px-1 sm:pt-2.5 sm:pb-0.5 flex items-center justify-between gap-2">
-          <span className="hidden sm:inline font-mono font-bold text-sm text-[#2C1A11] font-tabular">
-            ₹{Number(item.price).toFixed(0)}
-          </span>
+          <div className="pt-2 flex items-center justify-between gap-2">
+            <span className="font-mono font-bold text-sm text-[#9E532E] sm:text-[#2C1A11] font-tabular">
+              ₹{Number(item.price).toFixed(0)}
+            </span>
 
-          {qty === 0 ? (
-            <button
-              type="button"
-              onClick={() => addItem(item)}
-              className="w-8 h-8 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white flex items-center justify-center shadow-sm transition active:scale-75 duration-150"
-              aria-label={`Add ${item.name}`}
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          ) : (
-            <div className="h-8 flex items-center bg-[#2C1A11] text-white rounded-full px-1 shadow-sm">
-              <button
-                type="button"
-                onClick={() => removeItem(item)}
-                className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75 duration-150"
-                aria-label={`Remove ${item.name}`}
-              >
-                <Minus className="w-3 h-3" />
-              </button>
-              <span className="w-5 text-center font-mono font-bold text-xs font-tabular">
-                {qty}
-              </span>
+            {qty === 0 ? (
               <button
                 type="button"
                 onClick={() => addItem(item)}
-                className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75 duration-150"
-                aria-label={`Add more ${item.name}`}
+                className="w-8 h-8 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white flex items-center justify-center shadow-sm transition active:scale-75 duration-150 shrink-0"
+                aria-label={`Add ${item.name}`}
               >
-                <Plus className="w-3 h-3" />
+                <Plus className="w-4 h-4" />
               </button>
-            </div>
-          )}
+            ) : (
+              <div className="h-8 flex items-center bg-[#2C1A11] text-white rounded-full px-1 shadow-sm shrink-0">
+                <button
+                  type="button"
+                  onClick={() => removeItem(item)}
+                  className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75 duration-150"
+                  aria-label={`Remove ${item.name}`}
+                >
+                  <Minus className="w-3 h-3" />
+                </button>
+                <span className="w-5 text-center font-mono font-bold text-xs font-tabular">
+                  {qty}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => addItem(item)}
+                  className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75 duration-150"
+                  aria-label={`Add more ${item.name}`}
+                >
+                  <Plus className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </article>
     );
