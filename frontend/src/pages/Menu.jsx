@@ -10,6 +10,7 @@ import {
   MessageCircle,
   User,
   ArrowRight,
+  ArrowDown,
   Check,
   ChefHat,
   ReceiptText,
@@ -29,18 +30,12 @@ import {
   FloatingBean3D,
   CaramelBrushUnderline,
   CounterSealStamp,
-  getCategoryIcon,
+  CategoryStageCard,
+  getCategoryVisuals,
   getItemCustomOptions,
 } from '../components/CafeArtwork';
 
 const CUSTOMER_STORAGE_KEY = 'garix_counter_customer';
-
-function getTimeGreeting() {
-  const hr = new Date().getHours();
-  if (hr < 12) return 'Good Morning';
-  if (hr < 17) return 'Good Afternoon';
-  return 'Good Evening';
-}
 
 function formatDisplayPhone(raw = '') {
   const digits = String(raw).replace(/\D/g, '');
@@ -63,7 +58,6 @@ function Menu() {
   });
   const [cart, setCart] = useState({});
   const [itemCustomizations, setItemCustomizations] = useState({});
-  const [selectedCategory, setSelectedCategory] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -92,53 +86,11 @@ function Menu() {
   const syncOrdersInFlightRef = useRef(false);
   const [ordersWsLive, setOrdersWsLive] = useState(false);
   const menuSectionRef = useRef(null);
+  const categoryRefsMap = useRef({});
   const [scrollY, setScrollY] = useState(0);
-  const [activeDeckIdx, setActiveDeckIdx] = useState(1);
+  const [activeRailCat, setActiveRailCat] = useState('');
+  const [inViewCats, setInViewCats] = useState({});
   const [reduceMotion, setReduceMotion] = useState(false);
-
-  // Swipe support for signature 3D carousel
-  const touchStartXRef = useRef(null);
-  const touchStartYRef = useRef(null);
-  const mouseStartXRef = useRef(null);
-
-  const handleDeckTouchStart = (e) => {
-    touchStartXRef.current = e.touches[0].clientX;
-    touchStartYRef.current = e.touches[0].clientY;
-  };
-
-  const handleDeckTouchEnd = (e) => {
-    if (touchStartXRef.current === null) return;
-    const endX = e.changedTouches[0].clientX;
-    const endY = e.changedTouches[0].clientY;
-    const diffX = endX - touchStartXRef.current;
-    const diffY = endY - touchStartYRef.current;
-    if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > 24) {
-      if (diffX < 0) {
-        setActiveDeckIdx((prev) => (prev + 1) % 3);
-      } else {
-        setActiveDeckIdx((prev) => (prev - 1 + 3) % 3);
-      }
-    }
-    touchStartXRef.current = null;
-    touchStartYRef.current = null;
-  };
-
-  const handleDeckMouseDown = (e) => {
-    mouseStartXRef.current = e.clientX;
-  };
-
-  const handleDeckMouseUp = (e) => {
-    if (mouseStartXRef.current === null) return;
-    const diffX = e.clientX - mouseStartXRef.current;
-    if (Math.abs(diffX) > 35) {
-      if (diffX < 0) {
-        setActiveDeckIdx((prev) => (prev + 1) % 3);
-      } else {
-        setActiveDeckIdx((prev) => (prev - 1 + 3) % 3);
-      }
-    }
-    mouseStartXRef.current = null;
-  };
 
   useEffect(() => {
     const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -245,17 +197,77 @@ function Menu() {
     [recentOrders]
   );
 
-  // Curated 3 signature dishes for the Nomad-inspired 3D fanned card deck
-  const showcaseItems = useMemo(() => {
-    if (menuItems.length < 3) return menuItems;
-    const picks = [
-      menuItems.find((m) => m.name.toLowerCase().includes('filter')),
-      menuItems.find((m) => m.name.toLowerCase().includes('vietnamese')),
-      menuItems.find((m) => m.name.toLowerCase().includes('dosa')),
-    ].filter(Boolean);
-    if (picks.length === 3) return picks;
-    return menuItems.slice(0, 3);
+  // Group menu items dynamically by category for animated scroll sections + left sidebar rail
+  const groupedCategories = useMemo(() => {
+    const map = new Map();
+    for (const item of menuItems) {
+      const catName = item.category || 'Signature';
+      if (!map.has(catName)) map.set(catName, []);
+      map.get(catName).push(item);
+    }
+    return Array.from(map.entries()).map(([name, items]) => ({
+      name,
+      items,
+      visuals: getCategoryVisuals(name, items),
+    }));
   }, [menuItems]);
+
+  useEffect(() => {
+    if (!activeRailCat && groupedCategories.length > 0) {
+      setActiveRailCat(groupedCategories[0].name);
+    }
+  }, [groupedCategories, activeRailCat]);
+
+  // Scroll-spy + Match & Move category stage observer
+  useEffect(() => {
+    if (searchQuery.trim() || groupedCategories.length === 0) return;
+
+    const elements = groupedCategories
+      .map((c) => categoryRefsMap.current[c.name])
+      .filter(Boolean);
+    if (elements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          const catName = entry.target.getAttribute('data-cat');
+          if (!catName) return;
+          if (entry.isIntersecting) {
+            setInViewCats((prev) => (prev[catName] ? prev : { ...prev, [catName]: true }));
+          }
+        });
+
+        // Update active left-rail category to the highest visible section near top
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible.length > 0) {
+          const topCat = visible[0].target.getAttribute('data-cat');
+          if (topCat) setActiveRailCat(topCat);
+        }
+      },
+      { rootMargin: '-72px 0px -45% 0px', threshold: 0.12 }
+    );
+
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [groupedCategories, searchQuery]);
+
+  const jumpToCategory = (catName) => {
+    if (searchQuery) setSearchQuery('');
+    setActiveRailCat(catName);
+    // Replay Match & Move stage entrance on tap
+    setInViewCats((prev) => ({ ...prev, [catName]: false }));
+    window.requestAnimationFrame(() => {
+      const el = categoryRefsMap.current[catName];
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      setTimeout(() => {
+        setInViewCats((prev) => ({ ...prev, [catName]: true }));
+      }, 60);
+    });
+  };
 
   // Real-time status sync for active orders while browsing /menu
   const activeOrderIdsKey = activeOrders.map((o) => o.id).join(',');
@@ -331,22 +343,16 @@ function Menu() {
       .catch(() => setUpsells([]));
   }, [checkoutOpen, cartItems]);
 
-  const categories = useMemo(() => {
-    const cats = new Set(menuItems.map((m) => m.category || 'Signature'));
-    return ['All', ...Array.from(cats)];
-  }, [menuItems]);
-
   const filteredItems = useMemo(() => {
-    return menuItems.filter((item) => {
-      const catOk = selectedCategory === 'All' || item.category === selectedCategory;
-      const q = searchQuery.trim().toLowerCase();
-      const queryOk =
-        !q ||
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return menuItems;
+    return menuItems.filter(
+      (item) =>
         item.name.toLowerCase().includes(q) ||
-        (item.description || '').toLowerCase().includes(q);
-      return catOk && queryOk;
-    });
-  }, [menuItems, selectedCategory, searchQuery]);
+        (item.category || '').toLowerCase().includes(q) ||
+        (item.description || '').toLowerCase().includes(q)
+    );
+  }, [menuItems, searchQuery]);
 
   const addItem = (item) => {
     setCart((prev) => ({
@@ -558,539 +564,406 @@ function Menu() {
   }
 
   const detailOpts = detailItem ? getItemCustomOptions(detailItem) : null;
-  const primaryActiveOrder = activeOrders[0] || null;
   const motionOffset = reduceMotion ? 0 : scrollY;
   const cupLift = -Math.min(motionOffset, 240) * 0.045;
   const cupTiltX = Math.min(motionOffset * 0.032, 7.5);
   const cupTiltZ = Math.min(motionOffset * 0.014, 3);
 
-  return (
-    <div className="min-h-screen bg-[#FAF3EC] text-[#2C1A11] pb-32 overflow-x-hidden">
-      {/* TOP CREAM HEADER + FLOATING 3D BEANS + HOVERING COFFEE CUP */}
-      <header className="relative pt-4 pb-2">
-        {/* Soft warm organic backdrop blob */}
-        <div
-          className="pointer-events-none absolute -top-12 -left-12 w-48 h-48 rounded-full bg-[#EED7C5]/75 blur-[1px]"
-          aria-hidden="true"
-        />
-
-        <div className="max-w-2xl mx-auto px-4 relative z-10">
-          {/* Restrained Floating 3D Depth Coffee Beans around Hero */}
-          <div
-            className="pointer-events-none absolute right-1 top-14 z-0"
-            style={{ transform: `translate3d(0, ${-motionOffset * 0.08}px, 0)` }}
+  const renderMenuItemCard = (item, idx = 0, revealed = true) => {
+    const qty = cart[item.id]?.qty || 0;
+    const pref = itemCustomizations[item.id];
+    return (
+      <article
+        key={item.id}
+        style={{ transitionDelay: `${Math.min(idx, 5) * 45}ms` }}
+        className={`menu-item-reveal ${
+          revealed ? 'in-view' : ''
+        } bg-white rounded-[22px] p-2.5 border border-[#EFE3D7] shadow-card flex sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 group hover:shadow-[0_14px_28px_-14px_rgba(44,26,17,0.18)] hover:border-[#9E532E]/40 active:scale-[0.985]`}
+      >
+        <div className="flex sm:flex-col items-center sm:items-stretch gap-3 sm:gap-0 min-w-0 flex-1">
+          {/* Stock Dish Photograph */}
+          <button
+            type="button"
+            onClick={() => openItemDetailSheet(item)}
+            className="w-20 h-20 sm:w-full sm:h-auto sm:aspect-[4/3] rounded-2xl overflow-hidden bg-[#EFE2D5] relative shrink-0 block text-left"
           >
-            <FloatingBean3D className="w-6 h-7 sm:w-7 sm:h-9 bean-drift-a" rotation={28} blur />
-          </div>
-          <div
-            className="pointer-events-none absolute right-28 sm:right-48 top-20 z-20"
-            style={{ transform: `translate3d(0, ${-motionOffset * 0.14}px, 0)` }}
-          >
-            <FloatingBean3D className="w-6 h-8 sm:w-8 sm:h-10 bean-drift-b" rotation={-32} />
-          </div>
-          <div
-            className="pointer-events-none absolute -left-1 top-64 sm:top-72 z-20"
-            style={{ transform: `translate3d(0, ${-motionOffset * 0.1}px, 0)` }}
-          >
-            <FloatingBean3D className="w-5 h-6 bean-drift-a" rotation={42} blur />
-          </div>
-
-          {/* Additional Floating 3D Coffee Beans down the page */}
-          <div
-            className="pointer-events-none absolute -right-3 sm:right-2 top-[340px] z-0 opacity-80"
-            style={{ transform: `translate3d(0, ${-motionOffset * 0.11}px, 0)` }}
-          >
-            <FloatingBean3D className="w-5 h-7 sm:w-6 sm:h-8 bean-drift-c" rotation={18} />
-          </div>
-          <div
-            className="pointer-events-none absolute -left-2 sm:left-1 top-[420px] z-0 opacity-65"
-            style={{ transform: `translate3d(0, ${-motionOffset * 0.07}px, 0)` }}
-          >
-            <FloatingBean3D className="w-4 h-6 bean-drift-a" rotation={-25} blur />
-          </div>
-          <div
-            className="pointer-events-none absolute -right-2 sm:right-4 top-[680px] z-0 opacity-80"
-            style={{ transform: `translate3d(0, ${-motionOffset * 0.13}px, 0)` }}
-          >
-            <FloatingBean3D className="w-6 h-8 bean-drift-b" rotation={34} />
-          </div>
-          <div
-            className="pointer-events-none absolute -left-2 sm:left-2 top-[760px] z-0 opacity-65"
-            style={{ transform: `translate3d(0, ${-motionOffset * 0.09}px, 0)` }}
-          >
-            <FloatingBean3D className="w-4 h-6 bean-drift-c" rotation={-15} blur />
-          </div>
-          <div
-            className="pointer-events-none absolute -right-2 sm:right-3 top-[1080px] z-0 opacity-75"
-            style={{ transform: `translate3d(0, ${-motionOffset * 0.12}px, 0)` }}
-          >
-            <FloatingBean3D className="w-5 h-7 bean-drift-a" rotation={22} />
-          </div>
-          <div
-            className="pointer-events-none absolute -left-2 sm:left-3 top-[1340px] z-0 opacity-60"
-            style={{ transform: `translate3d(0, ${-motionOffset * 0.08}px, 0)` }}
-          >
-            <FloatingBean3D className="w-5 h-7 bean-drift-b" rotation={-38} blur />
-          </div>
-
-          {/* Compact Top Greeting & Orders / Queue Controls */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-[#7D6657] truncate">
-                {getTimeGreeting()}
-                {customerName ? `, ${customerName}` : ''}
-              </p>
-              <p className="font-display font-bold text-base text-[#2C1A11] truncate">
-                {cafe.cafe_name}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#E8D8C8] px-3 py-1.5 text-xs font-semibold text-[#2C1A11] shadow-sm font-tabular">
-                <Clock className="w-3.5 h-3.5 text-[#9E532E]" />
-                <span>~{eta.estimatedMinutes}m</span>
-              </span>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOrdersDrawerOpen(true);
-                  syncSavedOrders();
-                }}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#56321F] hover:bg-[#432617] text-white px-3.5 py-1.5 text-xs font-semibold shadow-sm transition"
-              >
-                <ReceiptText className="w-3.5 h-3.5 text-[#EED7C5]" />
-                <span>
-                  {activeOrders.length > 0
-                    ? `Orders · ${activeOrders.length}`
-                    : recentOrders.length > 0
-                    ? `Orders (${recentOrders.length})`
-                    : 'Orders'}
-                </span>
-                {activeOrders.length > 0 && (
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 pulse-dot" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Editorial Headline with Nomad-style Hand-Drawn Underline */}
-          <div className="mt-5 pr-28 sm:pr-40 relative z-10">
-            <h1 className="font-display font-bold text-[34px] sm:text-[42px] leading-[1.03] tracking-[-0.025em] text-[#2C1A11]">
-              Good coffee
-              <span className="block text-[#9E532E] relative w-fit">
-                good mood
-                <CaramelBrushUnderline className="w-full h-2.5 -mt-0.5" />
-              </span>
-            </h1>
-            <p className="text-xs sm:text-sm text-[#7D6657] mt-2 leading-relaxed max-w-[230px] sm:max-w-xs">
-              Crafted to brighten your day — quick counter pickup with zero lines.
-            </p>
-          </div>
-
-          {/* CURVED ESPRESSO WELCOME DASHBOARD WITH SCROLL-RESPONSIVE 3D HOVERING COFFEE CUP */}
-          <div className="mt-10 sm:mt-12 relative rounded-[30px] bg-[#56321F] text-white p-5 sm:p-6 shadow-crevio">
-            <div
-              className="absolute -top-20 sm:-top-24 right-3 sm:right-5 w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden border-[5px] border-[#FAF3EC] shadow-[0_22px_40px_-10px_rgba(44,26,17,0.48)] bg-[#F7EFE7] transition-transform duration-150 will-change-transform"
-              style={{
-                transform: `perspective(900px) translate3d(0, ${cupLift}px, 0) rotateX(${cupTiltX}deg) rotateZ(${cupTiltZ}deg)`,
-              }}
-            >
-              <img
-                src="/images/hero-latte.jpg"
-                alt="Freshly poured specialty latte"
-                className="w-full h-full object-cover scale-110"
-              />
-            </div>
-
-            <div className="pr-36 sm:pr-44 space-y-3">
-              {primaryActiveOrder ? (
-                <>
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.14em] text-[#EED7C5] bg-white/10 px-2.5 py-1 rounded-full">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 pulse-dot" />
-                    Token #{primaryActiveOrder.token_no || primaryActiveOrder.id} Live
-                  </span>
-                  <p className="font-display font-semibold text-base sm:text-lg leading-snug">
-                    {primaryActiveOrder.status === 'ready'
-                      ? 'Your order is ready at the counter!'
-                      : 'Your order is in the kitchen queue.'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenOrderPass(primaryActiveOrder)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#9E532E] hover:bg-[#B26037] text-white px-4 py-2 text-xs font-semibold shadow-sm transition"
-                  >
-                    <span>View Live Pass</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              ) : (
-                <>
-                  <p className="font-display font-semibold text-base sm:text-xl leading-snug text-[#FAF3EC]">
-                    Welcome to your{' '}
-                    <span className="italic text-[#EED7C5]">favorite</span> coffee spot.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      menuSectionRef.current?.scrollIntoView({ behavior: 'smooth' })
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#9E532E] hover:bg-[#B26037] text-white px-4 py-2 text-xs font-semibold shadow-sm transition"
-                  >
-                    <span>Explore Menu</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* MAIN MENU SECTION */}
-      <div ref={menuSectionRef} className="max-w-2xl mx-auto px-4 pt-4 space-y-5">
-        {/* Live Active Orders Strip (whenever multiple orders are open) */}
-        {activeOrders.length > 0 && (
-          <div className="space-y-2">
-            <div className="flex items-center justify-between px-1">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9E532E] font-semibold">
-                Active Orders ({activeOrders.length})
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setOrdersDrawerOpen(true);
-                  syncSavedOrders();
-                }}
-                className="text-xs font-semibold text-[#56321F] underline underline-offset-2"
-              >
-                All Orders ({recentOrders.length})
-              </button>
-            </div>
-            <div className="flex gap-2.5 overflow-x-auto hide-scrollbar pb-0.5">
-              {activeOrders.map((ord) => {
-                const isReady = ord.status === 'ready';
-                const isPreparing = ord.status === 'preparing';
-                return (
-                  <button
-                    key={ord.id}
-                    type="button"
-                    onClick={() => handleOpenOrderPass(ord)}
-                    className={`shrink-0 min-w-[230px] flex-1 rounded-2xl p-3 border text-left transition flex items-center justify-between gap-3 shadow-sm ${
-                      isReady
-                        ? 'bg-[#E5F7EC] border-[#A7DFBE] text-[#0E2E1C]'
-                        : 'bg-white border-[#E8D8C8] text-[#2C1A11]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div
-                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                          isReady ? 'bg-emerald-600 text-white' : 'bg-[#9E532E] text-white'
-                        }`}
-                      >
-                        {isReady ? (
-                          <BellRing className="w-4 h-4" />
-                        ) : isPreparing ? (
-                          <ChefHat className="w-4 h-4" />
-                        ) : (
-                          <Clock className="w-4 h-4" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono font-bold text-sm">
-                            #{ord.token_no || ord.id}
-                          </span>
-                          <span className="text-[11px] font-bold uppercase tracking-wide truncate">
-                            {isReady
-                              ? 'Ready for Pickup'
-                              : isPreparing
-                              ? 'Being Crafted'
-                              : 'Queued'}
-                          </span>
-                        </div>
-                        <p className="text-[11px] opacity-80 truncate">
-                          {(ord.items || []).map((i) => `${i.qty}× ${i.name}`).join(', ') ||
-                            `₹${Number(ord.total_amount || 0).toFixed(0)}`}
-                        </p>
-                      </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 shrink-0 opacity-70" />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* NOMAD-INSPIRED 3D FANNED SIGNATURE DECK */}
-        {showcaseItems.length === 3 && (
-          <section className="pt-2 pb-3 relative">
-            <div
-              className="text-center mb-3.5 transition-transform duration-200"
-              style={{ transform: `translate3d(0, ${-Math.min(motionOffset * 0.02, 6)}px, 0)` }}
-            >
-              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#7D6657]">
-                Daily Rituals
-              </span>
-              <h2 className="font-display font-bold text-lg sm:text-xl text-[#2C1A11] mt-0.5">
-                Come for coffee,{' '}
-                <span className="relative inline-block text-[#9E532E]">
-                  stay for more.
-                  <CaramelBrushUnderline className="w-full h-2 -mt-0.5" />
-                </span>
-              </h2>
-            </div>
-
-            <div
-              className="relative h-[252px] sm:h-[274px] flex items-center justify-center perspective-stage overflow-visible touch-pan-y cursor-grab active:cursor-grabbing select-none"
-              onTouchStart={handleDeckTouchStart}
-              onTouchEnd={handleDeckTouchEnd}
-              onMouseDown={handleDeckMouseDown}
-              onMouseUp={handleDeckMouseUp}
-            >
-              {showcaseItems.map((item, idx) => {
-                const count = showcaseItems.length;
-                let offset = idx - activeDeckIdx;
-                if (offset > 1) offset -= count;
-                if (offset < -1) offset += count;
-                const isCenter = offset === 0;
-
-                const transform = isCenter
-                  ? 'translate3d(0%, 0px, 34px) rotateY(0deg) rotateZ(0deg) scale(1)'
-                  : offset < 0
-                  ? 'translate3d(-54%, 12px, -45px) rotateY(16deg) rotateZ(-6deg) scale(0.88)'
-                  : 'translate3d(54%, 12px, -45px) rotateY(-16deg) rotateZ(6deg) scale(0.88)';
-
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      if (isCenter) {
-                        openItemDetailSheet(item);
-                      } else {
-                        setActiveDeckIdx(idx);
-                      }
-                    }}
-                    className={`preserve-3d absolute w-[184px] sm:w-[212px] h-[230px] sm:h-[252px] rounded-[26px] overflow-hidden border-2 text-left transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      isCenter
-                        ? 'z-20 border-white shadow-[0_24px_45px_-14px_rgba(44,26,17,0.38)] brightness-100 hover:scale-[1.02] active:scale-[0.98]'
-                        : 'z-10 border-[#E8D8C8] shadow-md brightness-[0.85] hover:brightness-95'
-                    }`}
-                    style={{ transform }}
-                  >
-                    <CafeItemPhoto item={item} />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#170D07]/95 via-[#170D07]/50 to-transparent" />
-                    <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between">
-                      <span className="rounded-full bg-white/90 backdrop-blur px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#2C1A11]">
-                        {isCenter ? 'Spotlight' : item.category?.split(' ')[0]}
-                      </span>
-                      <span className="rounded-full bg-[#2C1A11]/85 text-[#EED7C5] px-2 py-0.5 font-mono text-[10px] font-bold font-tabular">
-                        ₹{Number(item.price).toFixed(0)}
-                      </span>
-                    </div>
-                    <div className="absolute bottom-3.5 left-3.5 right-3.5 text-white">
-                      <p className="font-display font-bold text-base leading-tight line-clamp-1">
-                        {item.name}
-                      </p>
-                      {isCenter && (
-                        <p className="text-[11px] font-mono text-[#EED7C5] mt-1 flex items-center gap-1 font-medium">
-                          Tap to customize <span>→</span>
-                        </p>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Clean Dash & Dot Pagination */}
-            <div className="flex items-center justify-center gap-2 mt-2">
-              {showcaseItems.map((item, idx) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveDeckIdx(idx)}
-                  className={`h-1.5 rounded-full transition-all duration-300 ${
-                    idx === activeDeckIdx
-                      ? 'w-7 bg-[#9E532E]'
-                      : 'w-2 bg-[#D8C6B4] hover:bg-[#B89F89]'
-                  }`}
-                  aria-label={`Highlight ${item.name}`}
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Search + Warm Category Filters */}
-        <div className="space-y-3">
-          <div className="relative">
-            <Search className="w-4 h-4 text-[#7D6657] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search coffee, dosa, snacks…"
-              className="w-full bg-white border border-[#E8D8C8] text-[#2C1A11] placeholder:text-[#9E8A7B] rounded-full pl-10 pr-10 py-3 text-sm font-medium shadow-sm focus:outline-none focus:border-[#9E532E] transition"
+            <CafeItemPhoto
+              item={item}
+              className="transition-transform duration-300 group-hover:scale-105"
             />
-            {searchQuery && (
+            <span
+              className="absolute top-1.5 left-1.5 w-4 h-4 rounded-md bg-white/95 backdrop-blur flex items-center justify-center shadow-sm"
+              title={item.is_veg ? 'Veg' : 'Non-Veg'}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  item.is_veg ? 'bg-emerald-600' : 'bg-red-600'
+                }`}
+              />
+            </span>
+            <span className="hidden sm:inline-block absolute top-2 right-2 rounded-full bg-white/95 backdrop-blur px-2 py-0.5 font-mono text-[10px] font-semibold text-[#2C1A11] shadow-sm">
+              {item.prep_minutes}m
+            </span>
+          </button>
+
+          {/* Title & 1-Line Flavor Description */}
+          <div
+            onClick={() => openItemDetailSheet(item)}
+            className="min-w-0 flex-1 sm:px-1 sm:pt-2.5 cursor-pointer"
+          >
+            <h3 className="font-display font-bold text-[14px] sm:text-[15px] text-[#2C1A11] leading-snug line-clamp-1">
+              {item.name}
+            </h3>
+            <p className="text-[11px] text-[#7D6657] line-clamp-1 mt-0.5">
+              {pref ? `${pref.primary} · ${pref.secondary}` : item.description || `${item.prep_minutes}m prep`}
+            </p>
+            <p className="sm:hidden font-mono font-bold text-sm text-[#9E532E] mt-1 font-tabular">
+              ₹{Number(item.price).toFixed(0)}
+            </p>
+          </div>
+        </div>
+
+        {/* Price (desktop) + 1-Tap Add or Stepper */}
+        <div className="shrink-0 sm:px-1 sm:pt-2.5 sm:pb-0.5 flex items-center justify-between gap-2">
+          <span className="hidden sm:inline font-mono font-bold text-sm text-[#2C1A11] font-tabular">
+            ₹{Number(item.price).toFixed(0)}
+          </span>
+
+          {qty === 0 ? (
+            <button
+              type="button"
+              onClick={() => addItem(item)}
+              className="w-8 h-8 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white flex items-center justify-center shadow-sm transition active:scale-75 duration-150"
+              aria-label={`Add ${item.name}`}
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+          ) : (
+            <div className="h-8 flex items-center bg-[#2C1A11] text-white rounded-full px-1 shadow-sm">
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
-                className="w-7 h-7 rounded-full hover:bg-[#EFE2D5] text-[#7D6657] flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2"
-                aria-label="Clear search"
+                onClick={() => removeItem(item)}
+                className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75 duration-150"
+                aria-label={`Remove ${item.name}`}
               >
-                <X className="w-3.5 h-3.5" />
+                <Minus className="w-3 h-3" />
               </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar pb-0.5">
-            {categories.map((cat) => {
-              const active = selectedCategory === cat;
-              const CatIcon = getCategoryIcon(cat);
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all border ${
-                    active
-                      ? 'bg-[#9E532E] text-white border-[#9E532E] shadow-sm'
-                      : 'bg-white text-[#56321F] border-[#E8D8C8] hover:bg-[#EFE2D5]'
-                  }`}
-                >
-                  <CatIcon className={`w-3.5 h-3.5 ${active ? 'text-[#EED7C5]' : 'text-[#9E532E]'}`} />
-                  <span>{cat}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Section Heading */}
-        <div className="flex items-end justify-between gap-2">
-          <h2 className="font-display font-bold text-xl text-[#2C1A11]">
-            Fresh from the bar
-          </h2>
-          <span className="font-mono text-[11px] font-semibold text-[#7D6657]">
-            {filteredItems.length} items
-          </span>
-        </div>
-
-        {/* 2-COLUMN PHOTO MENU GRID (Simple, Fast & Visual) */}
-        <main className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
-          {filteredItems.map((item) => {
-            const qty = cart[item.id]?.qty || 0;
-            const pref = itemCustomizations[item.id];
-            return (
-              <article
-                key={item.id}
-                className="bg-white rounded-[24px] p-2.5 border border-[#EFE3D7] shadow-card flex flex-col justify-between group transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_18px_36px_-14px_rgba(44,26,17,0.18)] hover:border-[#9E532E]/40 active:scale-[0.985]"
+              <span className="w-5 text-center font-mono font-bold text-xs font-tabular">
+                {qty}
+              </span>
+              <button
+                type="button"
+                onClick={() => addItem(item)}
+                className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75 duration-150"
+                aria-label={`Add more ${item.name}`}
               >
-                <div>
-                  {/* Real Stock Photograph Thumbnail */}
-                  <button
-                    type="button"
-                    onClick={() => openItemDetailSheet(item)}
-                    className="w-full aspect-[4/3] rounded-2xl overflow-hidden bg-[#EFE2D5] relative block text-left"
-                  >
-                    <CafeItemPhoto
-                      item={item}
-                      className="transition-transform duration-300 group-hover:scale-105"
-                    />
-                    <span
-                      className="absolute top-2 left-2 w-5 h-5 rounded-md bg-white/95 backdrop-blur flex items-center justify-center shadow-sm"
-                      title={item.is_veg ? 'Veg' : 'Non-Veg'}
-                    >
-                      <span
-                        className={`w-2 h-2 rounded-full ${
-                          item.is_veg ? 'bg-emerald-600' : 'bg-red-600'
-                        }`}
-                      />
-                    </span>
-                    <span className="absolute top-2 right-2 rounded-full bg-white/95 backdrop-blur px-2 py-0.5 font-mono text-[10px] font-semibold text-[#2C1A11] shadow-sm">
-                      {item.prep_minutes}m
-                    </span>
-                  </button>
+                <Plus className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+        </div>
+      </article>
+    );
+  };
 
-                  {/* Title & 1-Line Flavor Description */}
-                  <div
-                    onClick={() => openItemDetailSheet(item)}
-                    className="px-1 pt-2.5 cursor-pointer"
-                  >
-                    <h3 className="font-display font-bold text-[14px] sm:text-[15px] text-[#2C1A11] leading-snug line-clamp-1">
-                      {item.name}
-                    </h3>
-                    <p className="text-[11px] text-[#7D6657] line-clamp-1 mt-0.5">
-                      {pref ? `${pref.primary} · ${pref.secondary}` : item.description || item.category}
-                    </p>
-                  </div>
-                </div>
+  return (
+    <div className="min-h-screen bg-[#FAF3EC] text-[#2C1A11] pb-32 overflow-x-clip">
+      {/* STICKY MINIMAL TOP UTILITY BAR */}
+      <nav className="sticky top-0 z-30 bg-[#FAF3EC]/92 backdrop-blur-md border-b border-[#E8D8C8]/70">
+        <div className="max-w-3xl mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
+          <p className="font-display font-bold text-base sm:text-lg text-[#2C1A11] truncate">
+            {cafe.cafe_name}
+          </p>
 
-                {/* Price + 1-Tap Add or Stepper */}
-                <div className="px-1 pt-2.5 pb-0.5 flex items-center justify-between gap-2">
-                  <span className="font-mono font-bold text-sm text-[#2C1A11] font-tabular">
-                    ₹{Number(item.price).toFixed(0)}
-                  </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#E8D8C8] px-3 py-1.5 text-xs font-semibold text-[#2C1A11] shadow-sm font-tabular">
+              <Clock className="w-3.5 h-3.5 text-[#9E532E]" />
+              <span>~{eta.estimatedMinutes}m</span>
+            </span>
 
-                  {qty === 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => addItem(item)}
-                      className="w-8 h-8 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white flex items-center justify-center shadow-sm transition active:scale-75 duration-150"
-                      aria-label={`Add ${item.name}`}
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
-                  ) : (
-                    <div className="h-8 flex items-center bg-[#2C1A11] text-white rounded-full px-1 shadow-sm">
-                      <button
-                        type="button"
-                        onClick={() => removeItem(item)}
-                        className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75 duration-150"
-                        aria-label={`Remove ${item.name}`}
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <span className="w-5 text-center font-mono font-bold text-xs font-tabular">
-                        {qty}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => addItem(item)}
-                        className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75 duration-150"
-                        aria-label={`Add more ${item.name}`}
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </main>
-
-        {filteredItems.length === 0 && (
-          <div className="text-center py-12 rounded-3xl bg-white border border-[#E8D8C8]">
-            <p className="text-sm font-medium text-[#7D6657]">
-              No items match "{searchQuery}".
-            </p>
             <button
               type="button"
               onClick={() => {
-                setSelectedCategory('All');
-                setSearchQuery('');
+                setOrdersDrawerOpen(true);
+                syncSavedOrders();
               }}
-              className="mt-3 px-5 py-2 rounded-full bg-[#9E532E] text-white text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#56321F] hover:bg-[#432617] text-white px-3.5 py-1.5 text-xs font-semibold shadow-sm transition"
             >
-              Show All Items
+              <ReceiptText className="w-3.5 h-3.5 text-[#EED7C5]" />
+              <span>
+                {activeOrders.length > 0
+                  ? `Orders · ${activeOrders.length}`
+                  : recentOrders.length > 0
+                  ? `Orders (${recentOrders.length})`
+                  : 'Orders'}
+              </span>
+              {activeOrders.length > 0 && (
+                <span className="w-2 h-2 rounded-full bg-emerald-400 pulse-dot" />
+              )}
             </button>
           </div>
-        )}
+        </div>
+      </nav>
+
+      {/* CLEAN DECLUTTERED LANDING HERO: ONE BIG HEADING, ZERO SUBHEADING */}
+      <header className="relative pt-8 pb-8 sm:pt-12 sm:pb-12">
+        <div
+          className="pointer-events-none absolute -top-8 left-1/2 -translate-x-1/2 w-72 h-72 rounded-full bg-[#EED7C5]/60 blur-2xl"
+          aria-hidden="true"
+        />
+
+        <div className="max-w-3xl mx-auto px-4 relative z-10 flex flex-col items-center text-center">
+          {/* Split Coffee Bean Depth Accents (Video 1 motif) */}
+          <div
+            className="pointer-events-none absolute left-2 sm:left-10 top-6 z-0"
+            style={{ transform: `translate3d(${-Math.min(motionOffset * 0.12, 24)}px, ${-motionOffset * 0.08}px, 0)` }}
+          >
+            <FloatingBean3D className="w-8 h-10 sm:w-10 sm:h-12 bean-drift-a opacity-80" rotation={-26} />
+          </div>
+          <div
+            className="pointer-events-none absolute right-2 sm:right-10 top-12 z-0"
+            style={{ transform: `translate3d(${Math.min(motionOffset * 0.12, 24)}px, ${-motionOffset * 0.1}px, 0)` }}
+          >
+            <FloatingBean3D className="w-7 h-9 sm:w-9 sm:h-11 bean-drift-b opacity-80" rotation={28} blur />
+          </div>
+
+          {/* Single Big Welcoming Heading (No Subheading) */}
+          <h1 className="font-display font-bold text-[38px] sm:text-[50px] leading-[1.03] tracking-[-0.03em] text-[#2C1A11] relative z-10">
+            Freshly brewed,
+            <span className="block italic text-[#9E532E] relative w-fit mx-auto">
+              counter ready.
+              <CaramelBrushUnderline className="w-full h-3 -mt-0.5" />
+            </span>
+          </h1>
+
+          {/* Scroll-Responsive 3D Hovering Specialty Cup */}
+          <div
+            className="mt-7 sm:mt-8 w-44 h-44 sm:w-52 sm:h-52 rounded-full overflow-hidden border-[6px] border-white shadow-[0_24px_48px_-14px_rgba(44,26,17,0.36)] bg-[#EFE2D5] transition-transform duration-150 will-change-transform"
+            style={{
+              transform: `perspective(900px) translate3d(0, ${cupLift}px, 0) rotateX(${cupTiltX}deg) rotateZ(${cupTiltZ}deg)`,
+            }}
+          >
+            <img
+              src="/images/hero-latte.jpg"
+              alt="Specialty counter coffee"
+              className="w-full h-full object-cover scale-105"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => menuSectionRef.current?.scrollIntoView({ behavior: 'smooth' })}
+            className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#2C1A11] hover:bg-[#3F261A] text-[#FAF3EC] px-5 py-2.5 text-xs font-semibold shadow-sm transition active:scale-95"
+          >
+            <span>Explore Menu</span>
+            <ArrowDown className="w-3.5 h-3.5 text-[#EED7C5]" />
+          </button>
+
+          {/* Compact Live Active Order Strip (only when customer has paid active orders) */}
+          {activeOrders.length > 0 && (
+            <div className="w-full max-w-xl mt-6 text-left space-y-2">
+              <div className="flex items-center justify-between px-1">
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9E532E] font-semibold">
+                  Active Orders ({activeOrders.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrdersDrawerOpen(true);
+                    syncSavedOrders();
+                  }}
+                  className="text-xs font-semibold text-[#56321F] underline underline-offset-2"
+                >
+                  All Orders ({recentOrders.length})
+                </button>
+              </div>
+              <div className="flex gap-2.5 overflow-x-auto hide-scrollbar pb-0.5">
+                {activeOrders.map((ord) => {
+                  const isReady = ord.status === 'ready';
+                  const isPreparing = ord.status === 'preparing';
+                  return (
+                    <button
+                      key={ord.id}
+                      type="button"
+                      onClick={() => handleOpenOrderPass(ord)}
+                      className={`shrink-0 min-w-[230px] flex-1 rounded-2xl p-3 border text-left transition flex items-center justify-between gap-3 shadow-sm ${
+                        isReady
+                          ? 'bg-[#E5F7EC] border-[#A7DFBE] text-[#0E2E1C]'
+                          : 'bg-white border-[#E8D8C8] text-[#2C1A11]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            isReady ? 'bg-emerald-600 text-white' : 'bg-[#9E532E] text-white'
+                          }`}
+                        >
+                          {isReady ? (
+                            <BellRing className="w-4 h-4" />
+                          ) : isPreparing ? (
+                            <ChefHat className="w-4 h-4" />
+                          ) : (
+                            <Clock className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-bold text-sm">
+                              #{ord.token_no || ord.id}
+                            </span>
+                            <span className="text-[11px] font-bold uppercase tracking-wide truncate">
+                              {isReady
+                                ? 'Ready for Pickup'
+                                : isPreparing
+                                ? 'Being Crafted'
+                                : 'Queued'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] opacity-80 truncate">
+                            {(ord.items || []).map((i) => `${i.qty}× ${i.name}`).join(', ') ||
+                              `₹${Number(ord.total_amount || 0).toFixed(0)}`}
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 shrink-0 opacity-70" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* MAIN MENU SECTION: SEARCH + OPTION B ALWAYS-VISIBLE SLIM LEFT CATEGORY RAIL + ANIMATED CATEGORIES */}
+      <div ref={menuSectionRef} className="max-w-3xl mx-auto px-3 sm:px-4 pt-2 space-y-4 scroll-mt-14">
+        {/* Search Input */}
+        <div className="relative">
+          <Search className="w-4 h-4 text-[#7D6657] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search coffee, dosa, snacks…"
+            className="w-full bg-white border border-[#E8D8C8] text-[#2C1A11] placeholder:text-[#9E8A7B] rounded-full pl-10 pr-10 py-2.5 text-sm font-medium shadow-sm focus:outline-none focus:border-[#9E532E] transition"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="w-7 h-7 rounded-full hover:bg-[#EFE2D5] text-[#7D6657] flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2"
+              aria-label="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* OPTION B SPLIT LAYOUT: Persistent Sticky Left Category Rail + Animated Right Menu */}
+        <div className="flex items-start gap-2.5 sm:gap-4 relative">
+          {/* Always-Visible Sticky Left Category Sidebar */}
+          {groupedCategories.length > 0 && (
+            <aside
+              aria-label="Menu categories"
+              className="sticky top-[62px] w-[76px] sm:w-[94px] shrink-0 max-h-[calc(100vh-148px)] overflow-y-auto hide-scrollbar bg-[#F3E7DA]/95 backdrop-blur border border-[#E6D4C2] rounded-[22px] p-1.5 space-y-1.5 shadow-sm z-20"
+            >
+              {groupedCategories.map((cat) => {
+                const isActive = !searchQuery.trim() && activeRailCat === cat.name;
+                return (
+                  <button
+                    key={cat.name}
+                    type="button"
+                    onClick={() => jumpToCategory(cat.name)}
+                    className={`w-full flex flex-col items-center gap-1 py-2 px-1 rounded-2xl transition-all duration-200 active:scale-95 ${
+                      isActive
+                        ? 'bg-[#2C1A11] text-[#FAF3EC] shadow-md'
+                        : 'text-[#56321F] hover:bg-[#E8D6C3]/80'
+                    }`}
+                  >
+                    <div
+                      className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden border-2 shrink-0 transition-transform duration-300 ${
+                        isActive ? 'border-[#EED7C5] scale-105' : 'border-white'
+                      }`}
+                    >
+                      <img
+                        src={cat.visuals.heroPhoto}
+                        alt={cat.name}
+                        className="w-full h-full object-cover"
+                        decoding="async"
+                      />
+                    </div>
+                    <span className="text-[10px] sm:text-[11px] font-bold leading-tight text-center line-clamp-2 w-full px-0.5">
+                      {cat.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </aside>
+          )}
+
+          {/* Right Scroll-Animated Category Sections (or Search Results) */}
+          <main className="flex-1 min-w-0 space-y-7">
+            {searchQuery.trim() ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#7D6657] font-semibold">
+                    Search Results ({filteredItems.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="text-xs font-semibold text-[#9E532E] underline underline-offset-2"
+                  >
+                    Clear
+                  </button>
+                </div>
+
+                {filteredItems.length === 0 ? (
+                  <div className="text-center py-12 rounded-3xl bg-white border border-[#E8D8C8]">
+                    <p className="text-sm font-medium text-[#7D6657]">
+                      No items match "{searchQuery}".
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="mt-3 px-5 py-2 rounded-full bg-[#9E532E] text-white text-xs font-semibold"
+                    >
+                      Show All Categories
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                    {filteredItems.map((item, idx) => renderMenuItemCard(item, idx, true))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              groupedCategories.map((cat) => {
+                const isCatInView = Boolean(inViewCats[cat.name]);
+                return (
+                  <section
+                    key={cat.name}
+                    data-cat={cat.name}
+                    ref={(el) => {
+                      if (el) categoryRefsMap.current[cat.name] = el;
+                    }}
+                    className="space-y-3 scroll-mt-[64px]"
+                  >
+                    <CategoryStageCard
+                      category={cat.name}
+                      items={cat.items}
+                      inView={isCatInView}
+                      isActive={activeRailCat === cat.name}
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                      {cat.items.map((item, idx) => renderMenuItemCard(item, idx, isCatInView))}
+                    </div>
+                  </section>
+                );
+              })
+            )}
+          </main>
+        </div>
 
         {/* Editorial Footer with Architectural Rotating Counter Seal */}
         <footer className="pt-6 pb-4 border-t border-[#E8D8C8] flex items-center justify-between gap-4">
