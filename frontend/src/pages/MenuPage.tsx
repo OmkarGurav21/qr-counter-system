@@ -5,7 +5,6 @@ import {
   Plus,
   Minus,
   X,
-  Search,
   MessageCircle,
   User,
   ArrowRight,
@@ -22,7 +21,7 @@ import { getMenu, getCartUpsells, createCheckout, getOrderStatus } from '../serv
 import { subscribeRoom } from '../services/realtime';
 import { unlockAudio, playSoundForOrderStatus } from '../services/sound';
 import { getOrderHistory, saveOrderToHistory } from '../services/orderHistory';
-import { buildCategoryGroups } from '../data/menuData';
+import { buildCategoryGroups, slugifyCategory } from '../data/menuData';
 import { useScrollProgress } from '../hooks/useScrollProgress';
 import { useActiveCategory } from '../hooks/useActiveCategory';
 import PaymentModal from '../components/PaymentModal';
@@ -31,6 +30,7 @@ import { MenuLoadingState } from '../components/MenuLoadingState';
 import { WelcomeHero } from '../components/WelcomeHero/WelcomeHero';
 import { CategoryContainer } from '../components/CategorySection/CategoryContainer';
 import { CategoryNavigation } from '../components/CategoryNavigation/CategoryNavigation';
+import { GlobalSearchModal } from '../components/Search/GlobalSearchModal';
 import {
   CafeItemPhoto,
   FloatingBean3D,
@@ -62,7 +62,9 @@ export default function MenuPage() {
   });
   const [cart, setCart] = useState<Record<number, MenuItem & { qty: number }>>({});
   const [itemCustomizations, setItemCustomizations] = useState<Record<number, ItemCustomization>>({});
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [highlightedProductId, setHighlightedProductId] = useState<number | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -177,19 +179,7 @@ export default function MenuPage() {
     [recentOrders]
   );
 
-  // Filter items by search query while grouping dynamically into categories
-  const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return menuItems;
-    return menuItems.filter(
-      (item) =>
-        item.name.toLowerCase().includes(q) ||
-        (item.description || '').toLowerCase().includes(q) ||
-        (item.category || '').toLowerCase().includes(q)
-    );
-  }, [menuItems, searchQuery]);
-
-  const categoryGroups = useMemo(() => buildCategoryGroups(filteredItems), [filteredItems]);
+  const categoryGroups = useMemo(() => buildCategoryGroups(menuItems), [menuItems]);
   const categoryIds = useMemo(() => categoryGroups.map((g) => g.id), [categoryGroups]);
 
   const { activeId: activeCategoryId, setActiveManually } = useActiveCategory(
@@ -197,17 +187,26 @@ export default function MenuPage() {
     !loading && !completedOrder
   );
 
-  // Scroll to first category automatically if customer searches on hero
-  const prevSearchRef = useRef('');
-  useEffect(() => {
-    if (!prevSearchRef.current && searchQuery.trim().length > 0) {
-      menuContainerRef.current?.scrollIntoView({
-        behavior: reduceMotion ? 'auto' : 'smooth',
-        block: 'start',
-      });
+  const handleJumpToProduct = (item: MenuItem) => {
+    const catId = `cat-${slugifyCategory(item.category || 'Signature')}`;
+    setActiveManually(catId);
+    setHighlightedProductId(item.id);
+    if (highlightTimerRef.current) {
+      window.clearTimeout(highlightTimerRef.current);
     }
-    prevSearchRef.current = searchQuery.trim();
-  }, [searchQuery, reduceMotion]);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedProductId(null);
+    }, 2400);
+
+    window.requestAnimationFrame(() => {
+      const targetEl =
+        document.getElementById(`product-${item.id}`) || document.getElementById(catId);
+      targetEl?.scrollIntoView({
+        behavior: reduceMotion ? 'auto' : 'smooth',
+        block: 'center',
+      });
+    });
+  };
 
   // Real-time status sync for active orders while browsing /menu
   const activeOrderIdsKey = activeOrders.map((o) => o.id).join(',');
@@ -505,7 +504,7 @@ export default function MenuPage() {
         <FloatingBean3D className="w-5 h-6 bean-drift-a" rotation={-26} blur />
       </div>
 
-      {/* SECTION 1: 2/3RD SCREEN WELCOME SECTION WITH CAFE LOGO */}
+      {/* SECTION 1: MINIMAL WELCOME SECTION WITH ROTATING CAFE LOGO */}
       <WelcomeHero
         cafeName={cafe.cafe_name}
         estimatedMinutes={eta.estimatedMinutes}
@@ -519,48 +518,29 @@ export default function MenuPage() {
           syncSavedOrders();
         }}
         onOpenOrderPass={handleOpenOrderPass}
+        onExploreClick={() =>
+          menuContainerRef.current?.scrollIntoView({
+            behavior: reduceMotion ? 'auto' : 'smooth',
+            block: 'start',
+          })
+        }
       />
 
-      {/* SECTION 2: MENU SECTION APPEARS IMMEDIATELY BELOW */}
-      <main
-        ref={menuContainerRef}
-        className="max-w-2xl mx-auto px-4 pt-2 pb-8 space-y-6 relative z-10 scroll-mt-4"
-      >
-        <div className="relative">
-          <Search className="w-4 h-4 text-[#7D6657] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search coffee, dosa, snacks…"
-            className="w-full bg-white border border-[#E8D8C8] text-[#2C1A11] placeholder:text-[#9E8A7B] rounded-full pl-10 pr-10 py-3 text-sm font-medium shadow-sm focus:outline-none focus:border-[#9E532E] transition"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="w-7 h-7 rounded-full hover:bg-[#EFE2D5] text-[#7D6657] flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2"
-              aria-label="Clear search"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
+      {/* SECTION 2: IMMERSIVE SCROLL-TRIGGERED CATEGORY BANDS & COMPACT PRODUCT LISTS */}
+      <main ref={menuContainerRef} className="relative z-10 scroll-mt-4">
         <CategoryContainer
           groups={categoryGroups}
           reduceMotion={reduceMotion}
+          highlightedProductId={highlightedProductId}
           cart={cart}
           customizations={itemCustomizations}
-          searchQuery={searchQuery}
-          onClearSearch={() => setSearchQuery('')}
           onOpenDetail={openItemDetailSheet}
           onAdd={addItem}
           onRemove={removeItem}
         />
 
         {/* Editorial Footer with Rotating Counter Seal */}
-        <footer className="pt-6 pb-4 border-t border-[#E8D8C8] flex items-center justify-between gap-4">
+        <footer className="max-w-2xl mx-auto px-4 pt-8 pb-6 border-t border-[#E8D8C8] flex items-center justify-between gap-4">
           <div>
             <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#7D6657]">
               Counter Pickup · Live Tokens
@@ -578,13 +558,24 @@ export default function MenuPage() {
         </footer>
       </main>
 
-      {/* EXPANDABLE FLOATING CATEGORY SIDEBAR */}
+      {/* EXPANDABLE FLOATING CATEGORY & PRODUCT NAVIGATION + GLOBAL SEARCH */}
       <CategoryNavigation
         categories={categoryGroups}
         activeCategoryId={activeCategoryId}
         hasCartItems={totalItems > 0}
         reduceMotion={reduceMotion}
         onSelectCategory={(cat) => setActiveManually(cat.id)}
+        onSelectProduct={handleJumpToProduct}
+        onOpenSearch={() => setSearchOpen(true)}
+      />
+
+      <GlobalSearchModal
+        isOpen={searchOpen}
+        items={menuItems}
+        cart={cart}
+        onClose={() => setSearchOpen(false)}
+        onSelectProduct={handleJumpToProduct}
+        onQuickAdd={addItem}
       />
 
       {/* FLOATING ESPRESSO CART BAR */}
@@ -627,21 +618,24 @@ export default function MenuPage() {
             className="animate-sheet-up bg-[#FAF3EC] w-full sm:max-w-md rounded-t-[32px] sm:rounded-[32px] overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="relative bg-[#56321F] pt-4 pb-8 px-6">
+            {/* Full-Width Edge-to-Edge Dish Photograph */}
+            <div className="relative w-full h-60 sm:h-64 bg-[#EFE2D5] overflow-hidden">
+              <CafeItemPhoto item={detailItem} />
+              <div
+                className="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/15 pointer-events-none"
+                aria-hidden="true"
+              />
               <button
                 type="button"
                 onClick={() => setDetailItem(null)}
-                className="w-9 h-9 rounded-full bg-white/90 hover:bg-white text-[#2C1A11] flex items-center justify-center ml-auto mb-3 shadow-sm transition"
+                className="w-9 h-9 rounded-full bg-white/95 hover:bg-white text-[#2C1A11] flex items-center justify-center absolute top-4 right-4 shadow-md transition"
                 aria-label="Close details"
               >
                 <X className="w-4 h-4" />
               </button>
-              <div className="w-full h-48 rounded-3xl overflow-hidden border-4 border-[#FAF3EC]/90 shadow-xl">
-                <CafeItemPhoto item={detailItem} />
-              </div>
             </div>
 
-            <div className="-mt-4 relative z-10 bg-[#FAF3EC] rounded-t-[28px] px-6 pt-5 pb-6 space-y-4">
+            <div className="-mt-5 relative z-10 bg-[#FAF3EC] rounded-t-[28px] px-6 pt-5 pb-6 space-y-4">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9E532E] font-semibold">

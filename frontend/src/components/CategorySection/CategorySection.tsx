@@ -1,13 +1,20 @@
-import { motion } from 'framer-motion';
 import { CategoryHero } from './CategoryHero';
 import { ProductGrid } from '../ProductGrid/ProductGrid';
-import { categoryContainerVariants } from '../../animations/motionVariants';
 import type { CategoryGroup, ItemCustomization, MenuItem } from '../../types/menu';
+
+const SECTION_TINTS = [
+  '#F4E9DC', // Category 1 (Soft Latte Oat)
+  '#F4E9DC', // Category 2 (Soft Latte Oat)
+  '#EFECE3', // Category 3 (Muted Olive Cream)
+  '#F5E6D8', // Category 4 (Soft Caramel Blush)
+  '#F4E9DC', // Category 5 (Soft Latte Oat)
+];
 
 interface CategorySectionProps {
   group: CategoryGroup;
   index: number;
   reduceMotion: boolean;
+  highlightedProductId: number | null;
   cart: Record<number, { qty: number }>;
   customizations: Record<number, ItemCustomization>;
   onOpenDetail: (item: MenuItem) => void;
@@ -19,45 +26,57 @@ export function CategorySection({
   group,
   index,
   reduceMotion,
+  highlightedProductId,
   cart,
   customizations,
   onOpenDetail,
   onAdd,
   onRemove,
 }: CategorySectionProps) {
+  const bgTint = SECTION_TINTS[index % SECTION_TINTS.length];
+
+  const handleScrollToCategoryProducts = () => {
+    const el = document.getElementById(`${group.id}-items`);
+    el?.scrollIntoView({
+      behavior: reduceMotion ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  };
+
   return (
-    <motion.section
+    <section
       id={group.id}
       aria-labelledby={`${group.id}-heading`}
-      variants={categoryContainerVariants}
-      initial={reduceMotion ? 'visible' : 'hidden'}
-      whileInView="visible"
-      viewport={{ once: true, amount: 0.14 }}
-      className="scroll-mt-5 rounded-[32px] p-4 sm:p-6 border border-[#E8D8C8]/75 shadow-sm space-y-5 transition-colors duration-500"
-      style={{
-        backgroundColor: index % 2 === 0 ? 'rgba(255, 255, 255, 0.56)' : 'rgba(239, 226, 213, 0.45)',
-      }}
+      className={`scroll-mt-4 py-8 sm:py-11 px-4 transition-colors duration-700 ${
+        index > 0 ? 'border-t border-[#E6D4C2]/70' : ''
+      }`}
+      style={{ backgroundColor: bgTint }}
     >
-      <div id={`${group.id}-heading`} className="sr-only">
-        {group.name}
+      <div className="max-w-2xl mx-auto space-y-5">
+        <div id={`${group.id}-heading`} className="sr-only">
+          {group.name}
+        </div>
+
+        <CategoryHero
+          group={group}
+          index={index}
+          reduceMotion={reduceMotion}
+          onSelectCategory={handleScrollToCategoryProducts}
+        />
+
+        <div id={`${group.id}-items`} className="scroll-mt-5">
+          <ProductGrid
+            items={group.items}
+            reduceMotion={reduceMotion}
+            highlightedProductId={highlightedProductId}
+            cart={cart}
+            customizations={customizations}
+            onOpenDetail={onOpenDetail}
+            onAdd={onAdd}
+            onRemove={onRemove}
+          />
+        </div>
       </div>
-
-      <CategoryHero
-        group={group}
-        index={index}
-        reduceMotion={reduceMotion}
-        onSelectItem={onOpenDetail}
-      />
-
-      <ProductGrid
-        items={group.items}
-        reduceMotion={reduceMotion}
-        cart={cart}
-        customizations={customizations}
-        onOpenDetail={onOpenDetail}
-        onAdd={onAdd}
-        onRemove={onRemove}
-      />
-    </motion.section>
+    </section>
   );
 }

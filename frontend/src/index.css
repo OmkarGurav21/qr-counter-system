@@ -175,6 +175,12 @@
   animation: microPop 0.22s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
+/* Native browser virtualization for scalable 100-500+ product menus without breaking anchor scrolling */
+.product-row-virtual {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 84px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bean-drift-a,
   .bean-drift-b,

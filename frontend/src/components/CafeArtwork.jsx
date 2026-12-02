@@ -14,16 +14,16 @@ import {
 export function getCategoryIcon(category = '') {
   const c = category.toLowerCase();
   if (c === 'all') return LayoutGrid;
-  if (c.includes('cold') || c.includes('iced') || c.includes('shake') || c.includes('juice')) {
+  if (c.includes('cold') || c.includes('iced') || c.includes('frappuccino') || c.includes('shake') || c.includes('juice')) {
     return CupSoda;
   }
-  if (c.includes('coffee') || c.includes('chai') || c.includes('tea') || c.includes('brew')) {
+  if (c.includes('coffee') || c.includes('espresso') || c.includes('chai') || c.includes('tea') || c.includes('brew')) {
     return Coffee;
   }
-  if (c.includes('dessert') || c.includes('cake') || c.includes('sweet') || c.includes('brownie')) {
+  if (c.includes('dessert') || c.includes('cake') || c.includes('sweet') || c.includes('brownie') || c.includes('cheesecake')) {
     return CakeSlice;
   }
-  if (c.includes('snack') || c.includes('bakery') || c.includes('bun') || c.includes('toast')) {
+  if (c.includes('croissant') || c.includes('bakery') || c.includes('muffin') || c.includes('pastry') || c.includes('snack')) {
     return Croissant;
   }
   return Utensils;
@@ -38,36 +38,54 @@ export function getItemPhotoUrl(item) {
   const name = (item?.name || '').toLowerCase();
   const cat = (item?.category || '').toLowerCase();
 
-  // Food & pastry items checked before beverage fallbacks so substrings like "s-tea-med" never collide
+  // Bakery, Savory & Dessert items checked specifically first
+  if (name.includes('cheesecake')) return '/images/ny-cheesecake.jpg';
+  if (name.includes('truffle cake') || name.includes('chocolate cake')) {
+    return '/images/chocolate-truffle-cake.jpg';
+  }
+  if (name.includes('brownie') || name.includes('fudge')) return '/images/brownie.jpg';
+  if (name.includes('pain au chocolat') || name.includes('chocolate croissant')) {
+    return '/images/pain-au-chocolat.jpg';
+  }
+  if (name.includes('croissant')) return '/images/butter-croissant.jpg';
+  if (name.includes('muffin')) return '/images/blueberry-muffin.jpg';
+  if (name.includes('panini') || name.includes('paneer')) return '/images/peri-peri-panini.jpg';
+  if (name.includes('ciabatta') || name.includes('chicken')) return '/images/chicken-ciabatta.jpg';
+  if (name.includes('toast') || name.includes('garlic') || name.includes('cheese') || name.includes('corn')) {
+    return '/images/cheese-toast.jpg';
+  }
   if (name.includes('dosa')) return '/images/masala-dosa.jpg';
   if (name.includes('idli')) return '/images/steamed-idli.jpg';
   if (name.includes('vada')) return '/images/medu-vada.jpg';
   if (name.includes('bun') || name.includes('maska')) return '/images/bun-maska.jpg';
-  if (name.includes('toast') || name.includes('cheese') || name.includes('corn')) {
-    return '/images/cheese-toast.jpg';
-  }
-  if (name.includes('brownie') || name.includes('chocolate') || name.includes('cake')) {
-    return '/images/brownie.jpg';
-  }
 
-  // Specific beverages checked by item name before generic category checks
-  if (name.includes('vietnamese') || name.includes('cold brew') || name.includes('iced')) {
-    return '/images/cold-brew.jpg';
+  // Specific Beverages checked accurately
+  if (name.includes('java chip') || name.includes('frappuccino')) {
+    return '/images/java-chip-frappuccino.jpg';
   }
-  if (name.includes('filter') || name.includes('espresso')) {
-    return '/images/filter-coffee.jpg';
+  if (name.includes('lemonade')) return '/images/cold-brew-lemonade.jpg';
+  if (name.includes('iced') && name.includes('macchiato')) {
+    return '/images/iced-caramel-macchiato.jpg';
   }
-  if (/\bchai\b|\btea\b/.test(name)) {
-    return '/images/masala-chai.jpg';
+  if (name.includes('macchiato')) return '/images/caramel-macchiato.jpg';
+  if (name.includes('hot chocolate') || name.includes('mocha')) {
+    return '/images/hot-chocolate.jpg';
   }
-  if (name.includes('latte') || name.includes('cappuccino') || name.includes('coffee')) {
+  if (name.includes('cappuccino')) return '/images/cappuccino.jpg';
+  if (name.includes('cold brew') || name.includes('iced')) return '/images/cold-brew.jpg';
+  if (name.includes('filter')) return '/images/filter-coffee.jpg';
+  if (/\bchai\b|\btea\b/.test(name)) return '/images/masala-chai.jpg';
+  if (name.includes('latte') || name.includes('espresso') || name.includes('coffee')) {
     return '/images/hero-latte.jpg';
   }
 
-  // Fallback by category if custom item added
-  if (cat.includes('dessert')) return '/images/brownie.jpg';
-  if (cat.includes('snack')) return '/images/bun-maska.jpg';
-  if (cat.includes('plate')) return '/images/masala-dosa.jpg';
+  // Fallback by category
+  if (cat.includes('dessert') || cat.includes('cake')) return '/images/chocolate-truffle-cake.jpg';
+  if (cat.includes('croissant') || cat.includes('bakery')) return '/images/butter-croissant.jpg';
+  if (cat.includes('sandwich') || cat.includes('panini') || cat.includes('snack')) {
+    return '/images/peri-peri-panini.jpg';
+  }
+  if (cat.includes('cold') || cat.includes('frappuccino')) return '/images/iced-caramel-macchiato.jpg';
   return '/images/hero-latte.jpg';
 }
 
@@ -97,36 +115,48 @@ export function CafeItemPhoto({ item, className = '', priority = false }) {
  */
 export function getItemCustomOptions(item) {
   const n = `${item?.name || ''} ${item?.category || ''}`.toLowerCase();
+  if (n.includes('lemonade')) {
+    return {
+      primaryLabel: 'Sweetness',
+      primaryChoices: ['Regular', 'Less Sweet', 'Extra Citrus'],
+      secondaryLabel: 'Ice Level',
+      secondaryChoices: ['Regular Ice', 'Light Ice', 'No Ice'],
+    };
+  }
   if (
     n.includes('coffee') ||
-    n.includes('chai') ||
     n.includes('espresso') ||
-    n.includes('brew') ||
+    n.includes('macchiato') ||
+    n.includes('cappuccino') ||
     n.includes('latte') ||
+    n.includes('frappuccino') ||
+    n.includes('brew') ||
+    n.includes('chocolate') && n.includes('hot') ||
+    n.includes('chai') ||
     /\btea\b/.test(n)
   ) {
     return {
-      primaryLabel: 'Sweetness',
-      primaryChoices: ['Regular', 'Less Sugar', 'Sugar-Free'],
-      secondaryLabel: 'Brew & Milk',
-      secondaryChoices: n.includes('iced') || n.includes('cold')
-        ? ['Classic Brew', 'Light Ice', 'Extra Bold']
-        : ['Classic Milk', 'Strong Decoction', 'Black / No Milk'],
+      primaryLabel: 'Milk Choice',
+      primaryChoices: ['Whole Milk', 'Oat Milk', 'Almond Milk'],
+      secondaryLabel: 'Brew & Sweetness',
+      secondaryChoices: n.includes('iced') || n.includes('cold') || n.includes('frappuccino')
+        ? ['Classic Blend', 'Light Ice', 'Extra Espresso Shot']
+        : ['Regular Roast', 'Extra Shot', 'Less Sugar'],
     };
   }
-  if (n.includes('dosa') || n.includes('idli') || n.includes('vada') || n.includes('toast')) {
+  if (n.includes('panini') || n.includes('ciabatta') || n.includes('sandwich') || n.includes('toast')) {
     return {
-      primaryLabel: 'Spice & Seasoning',
-      primaryChoices: ['Medium Spice', 'Mild', 'Extra Spicy'],
-      secondaryLabel: 'Sides & Prep',
-      secondaryChoices: ['Standard', 'Extra Crispy', 'Extra Chutney'],
+      primaryLabel: 'Toasting & Heat',
+      primaryChoices: ['Golden Pressed', 'Extra Crisp', 'Mild'],
+      secondaryLabel: 'Dip & Sides',
+      secondaryChoices: ['Standard', 'Extra Chipotle', 'Cut in Half'],
     };
   }
   return {
-    primaryLabel: 'Preparation',
-    primaryChoices: ['Standard', 'Served Warm', 'Less Sweet'],
+    primaryLabel: 'Serving Style',
+    primaryChoices: ['Warmed Fresh', 'Room Temp', 'Extra Drizzle'],
     secondaryLabel: 'Packing',
-    secondaryChoices: ['Counter Tray', 'Takeaway Box'],
+    secondaryChoices: ['Ceramic Plate', 'Takeaway Box'],
   };
 }
 

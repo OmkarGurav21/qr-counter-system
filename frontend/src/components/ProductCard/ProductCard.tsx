@@ -7,15 +7,20 @@ import type { ItemCustomization, MenuItem } from '../../types/menu';
 interface ProductCardProps {
   item: MenuItem;
   qty: number;
+  isHighlighted?: boolean;
   customization?: ItemCustomization;
   onOpenDetail: (item: MenuItem) => void;
   onAdd: (item: MenuItem) => void;
   onRemove: (item: MenuItem) => void;
 }
 
+/**
+ * Compact editorial vertical list item (no heavy card boxes or cluttered borders).
+ */
 export function ProductCard({
   item,
   qty,
+  isHighlighted = false,
   customization,
   onOpenDetail,
   onAdd,
@@ -25,68 +30,67 @@ export function ProductCard({
 
   return (
     <article
-      data-product-card
-      className="bg-white rounded-[24px] p-2.5 border border-[#EFE3D7] shadow-card flex flex-col justify-between group transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_16px_32px_-14px_rgba(44,26,17,0.18)] hover:border-[#9E532E]/40"
+      id={`product-${item.id}`}
+      data-product-row
+      className={`product-row-virtual scroll-mt-24 py-3.5 px-2 -mx-2 rounded-2xl flex items-center gap-3.5 transition-all duration-300 ${
+        isHighlighted
+          ? 'bg-[#EED7C5]/80 ring-2 ring-[#9E532E] shadow-sm'
+          : 'hover:bg-white/55'
+      }`}
     >
-      <div>
-        {/* Product Photograph */}
-        <button
-          type="button"
-          onClick={() => onOpenDetail(item)}
-          className="w-full aspect-[4/3] rounded-2xl overflow-hidden bg-[#EFE2D5] relative block text-left"
+      {/* Compact Thumbnail */}
+      <button
+        type="button"
+        onClick={() => onOpenDetail(item)}
+        data-product-thumb
+        className="w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-2xl overflow-hidden bg-[#EFE2D5] relative shrink-0 shadow-sm group focus:outline-none"
+      >
+        <CafeItemPhoto
+          item={item}
+          className="transition-transform duration-300 group-hover:scale-105"
+        />
+        <span
+          className="absolute top-1.5 left-1.5 w-4 h-4 rounded bg-white/95 flex items-center justify-center shadow-sm"
+          title={item.is_veg ? 'Veg' : 'Non-Veg'}
         >
-          <CafeItemPhoto
-            item={item}
-            className="transition-transform duration-300 group-hover:scale-105"
-          />
-          {showSignature && (
-            <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/35 to-transparent pointer-events-none" />
-          )}
-
-          {/* Veg / Non-Veg Dot */}
           <span
-            className="absolute top-2 left-2 w-5 h-5 rounded-md bg-white/95 backdrop-blur flex items-center justify-center shadow-sm"
-            title={item.is_veg ? 'Veg' : 'Non-Veg'}
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                item.is_veg ? 'bg-emerald-600' : 'bg-red-600'
-              }`}
-            />
-          </span>
+            className={`w-1.5 h-1.5 rounded-full ${
+              item.is_veg ? 'bg-emerald-600' : 'bg-red-600'
+            }`}
+          />
+        </span>
+      </button>
 
-          {/* Prep Minutes Pill */}
-          <span className="absolute top-2 right-2 rounded-full bg-white/95 backdrop-blur px-2 py-0.5 font-mono text-[10px] font-semibold text-[#2C1A11] shadow-sm">
-            {item.prep_minutes}m
-          </span>
-
-          {/* Optional Signature Badge */}
-          {showSignature && (
-            <div className="absolute bottom-2 left-2">
-              <ProductBadge label="House Favorite" />
-            </div>
-          )}
-        </button>
-
-        {/* Title & Concise Flavor / Customization Line */}
-        <div
-          onClick={() => onOpenDetail(item)}
-          className="px-1 pt-2.5 cursor-pointer"
-        >
-          <h3 className="font-display font-bold text-[14px] sm:text-[15px] text-[#2C1A11] leading-snug line-clamp-1">
+      {/* Title, Short Description & Prep Indicator */}
+      <div
+        onClick={() => onOpenDetail(item)}
+        data-product-info
+        className="flex-1 min-w-0 cursor-pointer space-y-0.5"
+      >
+        <div className="flex items-center gap-2 flex-wrap">
+          <h3 className="font-display font-bold text-[15px] sm:text-base text-[#2C1A11] leading-snug truncate">
             {item.name}
           </h3>
-          <p className="text-[11px] text-[#7D6657] line-clamp-1 mt-0.5">
-            {customization
-              ? `${customization.primary} · ${customization.secondary}`
-              : item.description || item.category}
-          </p>
+          {showSignature && <ProductBadge label="Signature" />}
         </div>
+
+        <p className="text-xs text-[#7D6657] line-clamp-1">
+          {customization
+            ? `${customization.primary} · ${customization.secondary}`
+            : item.description || `${item.category} · ~${item.prep_minutes}m`}
+        </p>
+
+        <p className="font-mono text-[10px] text-[#9E8A7B]">
+          ~{item.prep_minutes}m prep
+        </p>
       </div>
 
-      {/* Price + 1-Tap Add or Qty Stepper */}
-      <div className="px-1 pt-2.5 pb-0.5 flex items-center justify-between gap-2">
-        <span className="font-mono font-bold text-sm text-[#2C1A11] font-tabular">
+      {/* Price + 1-Tap Add / Stepper */}
+      <div
+        data-product-action
+        className="shrink-0 flex flex-col items-end gap-1.5"
+      >
+        <span className="font-mono font-bold text-sm sm:text-[15px] text-[#2C1A11] font-tabular">
           ₹{Number(item.price).toFixed(0)}
         </span>
 
@@ -94,17 +98,18 @@ export function ProductCard({
           <button
             type="button"
             onClick={() => onAdd(item)}
-            className="w-8 h-8 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white flex items-center justify-center shadow-sm transition active:scale-75 duration-150"
+            className="h-8 px-3 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold inline-flex items-center gap-1 shadow-sm transition active:scale-90"
             aria-label={`Add ${item.name}`}
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add</span>
           </button>
         ) : (
           <div className="h-8 flex items-center bg-[#2C1A11] text-white rounded-full px-1 shadow-sm">
             <button
               type="button"
               onClick={() => onRemove(item)}
-              className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75 duration-150"
+              className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75"
               aria-label={`Remove ${item.name}`}
             >
               <Minus className="w-3 h-3" />
@@ -115,7 +120,7 @@ export function ProductCard({
             <button
               type="button"
               onClick={() => onAdd(item)}
-              className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75 duration-150"
+              className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-white/15 transition active:scale-75"
               aria-label={`Add more ${item.name}`}
             >
               <Plus className="w-3 h-3" />

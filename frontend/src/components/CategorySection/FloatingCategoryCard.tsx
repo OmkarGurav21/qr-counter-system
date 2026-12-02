@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Sparkles, ArrowUpRight } from 'lucide-react';
 import { CafeItemPhoto } from '../CafeArtwork';
 import type { MenuItem } from '../../types/menu';
 
@@ -12,9 +11,14 @@ interface FloatingCategoryCardProps {
   categoryIndex: number;
   categoryName: string;
   reduceMotion: boolean;
-  onSelect: (item: MenuItem) => void;
+  onSelect: () => void;
 }
 
+/**
+ * Immersive sculpted category photography (no boxed card clutter).
+ * Uses varied GSAP ScrollTrigger directional entrances, scale-forward settle,
+ * subtle X/Y rotation, and layered scroll parallax.
+ */
 export function FloatingCategoryCard({
   item,
   categoryIndex,
@@ -23,31 +27,34 @@ export function FloatingCategoryCard({
   onSelect,
 }: FloatingCategoryCardProps) {
   const stageRef = useRef<HTMLDivElement>(null);
-  const cardRef = useRef<HTMLButtonElement>(null);
+  const visualRef = useRef<HTMLButtonElement>(null);
+  const shadowRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (reduceMotion || !stageRef.current || !cardRef.current) return;
+    if (reduceMotion || !stageRef.current || !visualRef.current) return;
 
-    const dir = categoryIndex % 3;
+    const variant = categoryIndex % 4;
     const fromVars =
-      dir === 0
-        ? { opacity: 0, x: 36, y: 16, scale: 0.9, rotateY: -8, rotateX: 4 }
-        : dir === 1
-        ? { opacity: 0, x: -36, y: 16, scale: 0.9, rotateY: 8, rotateX: 4 }
-        : { opacity: 0, x: 0, y: 34, scale: 0.88, rotateX: 8, rotateY: 0 };
+      variant === 0
+        ? { opacity: 0, x: 52, y: 12, scale: 0.84, rotateY: -10, rotateX: 4, rotateZ: 2 }
+        : variant === 1
+        ? { opacity: 0, x: -52, y: 12, scale: 0.86, rotateY: 10, rotateX: 4, rotateZ: -2 }
+        : variant === 2
+        ? { opacity: 0, x: 0, y: 48, scale: 0.84, rotateX: 12, rotateY: 0, rotateZ: 0 }
+        : { opacity: 0, x: 30, y: 28, scale: 0.86, rotateY: -6, rotateX: 6, rotateZ: 3.5 };
 
-    const settleTiltY = categoryIndex % 2 === 0 ? -2.2 : 2.2;
+    const settleY = categoryIndex % 2 === 0 ? -2.5 : 2.5;
 
     const ctx = gsap.context(() => {
-      // One-shot directional entrance + 3D scale-forward settle
-      gsap.fromTo(cardRef.current, fromVars, {
+      gsap.fromTo(visualRef.current, fromVars, {
         opacity: 1,
         x: 0,
         y: 0,
         scale: 1,
-        rotateY: settleTiltY,
+        rotateY: settleY,
         rotateX: 1,
-        duration: 0.72,
+        rotateZ: 0,
+        duration: 0.78,
         ease: 'power3.out',
         scrollTrigger: {
           trigger: stageRef.current,
@@ -56,12 +63,12 @@ export function FloatingCategoryCard({
         },
       });
 
-      // Subtle scroll-linked parallax depth layer
+      // Layered parallax: foreground visual travels slightly faster than text
       gsap.fromTo(
         stageRef.current,
-        { y: 12 },
+        { y: 16 },
         {
-          y: -12,
+          y: -16,
           ease: 'none',
           scrollTrigger: {
             trigger: stageRef.current,
@@ -71,53 +78,61 @@ export function FloatingCategoryCard({
           },
         }
       );
+
+      if (shadowRef.current) {
+        gsap.fromTo(
+          shadowRef.current,
+          { scale: 0.75, opacity: 0.12 },
+          {
+            scale: 1,
+            opacity: 0.24,
+            duration: 0.78,
+            ease: 'power3.out',
+            scrollTrigger: {
+              trigger: stageRef.current,
+              start: 'top 86%',
+              once: true,
+            },
+          }
+        );
+      }
     }, stageRef);
 
     return () => ctx.revert();
   }, [categoryIndex, reduceMotion]);
 
+  // Alternate silhouette curves cleanly across categories for editorial variety
+  const shapeClass =
+    categoryIndex % 3 === 0
+      ? 'rounded-[96px_96px_32px_32px]'
+      : categoryIndex % 3 === 1
+      ? 'rounded-[44px_16px_44px_16px]'
+      : 'rounded-[36px]';
+
   return (
-    <div ref={stageRef} className="relative perspective-stage will-change-transform">
+    <div ref={stageRef} className="relative perspective-stage py-2 will-change-transform">
+      {/* Grounded Ambient Shadow beneath Floating Photography */}
+      <div
+        ref={shadowRef}
+        className="pointer-events-none absolute -bottom-1 left-6 right-6 h-7 rounded-full bg-[#2C1A11]/25 blur-xl"
+        aria-hidden="true"
+      />
+
       <button
-        ref={cardRef}
+        ref={visualRef}
         type="button"
-        onClick={() => onSelect(item)}
-        className="preserve-3d group relative w-full h-44 sm:h-52 rounded-[26px] overflow-hidden bg-[#56321F] border-2 border-white shadow-[0_22px_42px_-16px_rgba(44,26,17,0.36)] text-left transition-shadow duration-300 hover:shadow-[0_28px_50px_-14px_rgba(44,26,17,0.44)] active:scale-[0.985]"
+        onClick={onSelect}
+        aria-label={`View all products in ${categoryName}`}
+        className={`preserve-3d group relative block w-full h-52 sm:h-60 ${shapeClass} overflow-hidden shadow-[0_26px_48px_-18px_rgba(44,26,17,0.38)] border-2 border-white/85 focus:outline-none`}
       >
         <CafeItemPhoto
           item={item}
-          className="transition-transform duration-500 ease-out group-hover:scale-105"
+          className="transition-transform duration-700 ease-out group-hover:scale-105"
         />
-
-        {/* Soft cinematic depth scrim for crisp contrast */}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#170D07]/90 via-[#170D07]/25 to-transparent" />
-        <div className="absolute inset-0 ring-1 ring-inset ring-white/25 rounded-[24px] pointer-events-none" />
-
-        {/* Floating Spotlight Pill + Price */}
-        <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1 rounded-full bg-white/95 backdrop-blur px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#2C1A11] shadow-sm">
-            <Sparkles className="w-3 h-3 text-[#9E532E]" />
-            {categoryName.split(' ')[0]} Pick
-          </span>
-          <span className="rounded-full bg-[#2C1A11]/90 text-[#EED7C5] px-2.5 py-1 font-mono text-xs font-bold font-tabular shadow-sm">
-            ₹{Number(item.price).toFixed(0)}
-          </span>
-        </div>
-
-        {/* Bottom Editorial Caption */}
-        <div className="absolute bottom-3.5 left-4 right-4 flex items-end justify-between gap-3 text-white">
-          <div className="min-w-0">
-            <p className="font-display font-bold text-base sm:text-lg leading-tight truncate">
-              {item.name}
-            </p>
-            <p className="text-[11px] font-mono text-[#EED7C5] mt-0.5 truncate">
-              Tap to customize &amp; add
-            </p>
-          </div>
-          <span className="w-8 h-8 rounded-full bg-white/95 text-[#2C1A11] flex items-center justify-center shrink-0 shadow-sm group-hover:bg-[#9E532E] group-hover:text-white transition">
-            <ArrowUpRight className="w-4 h-4" />
-          </span>
-        </div>
+        <div
+          className="absolute inset-0 bg-gradient-to-tr from-[#2C1A11]/15 via-transparent to-white/20 pointer-events-none"
+          aria-hidden="true"
+        />
       </button>
     </div>
   );

@@ -7,40 +7,46 @@ const CATEGORY_METADATA: Array<{
   accentTint: string;
 }> = [
   {
-    match: /signature|espresso|specialty/i,
+    match: /hot coffee|espresso|signature/i,
     order: 1,
-    tagline: 'House-roasted single-estate pours with velvety crema and crisp aromatics.',
-    accentTint: '#EFE2D5',
+    tagline: 'Signature espresso shots poured over velvety steamed milk & caramel drizzle.',
+    accentTint: '#F4E9DC',
+  },
+  {
+    match: /cold brew|frappuccino|cold|iced/i,
+    order: 2,
+    tagline: '20-hour slow-steeped cold brews, iced macchiatos & blended frappuccinos.',
+    accentTint: '#F4E9DC',
+  },
+  {
+    match: /sandwich|panini|ciabatta|toast/i,
+    order: 3,
+    tagline: 'Pressed sourdough paninis, toasted ciabattas & warm artisan café melts.',
+    accentTint: '#EFECE3',
+  },
+  {
+    match: /croissant|bakery|muffin|pastry/i,
+    order: 4,
+    tagline: 'Flaky French laminated pastries, chocolate croissants & warm morning bakes.',
+    accentTint: '#F5E6D8',
+  },
+  {
+    match: /cake|dessert|brownie|cheesecake/i,
+    order: 5,
+    tagline: 'Baked New York cheesecake, Belgian truffle cake & warm dark fudge bakes.',
+    accentTint: '#F4E9DC',
   },
   {
     match: /coffee|chai|tea/i,
-    order: 2,
+    order: 6,
     tagline: 'Slow-brewed South Indian filter decoctions & spiced masala infusions.',
-    accentTint: '#F4E6D8',
-  },
-  {
-    match: /cold|iced|brew|cooler|juice/i,
-    order: 3,
-    tagline: '18-hour cold extractions and chilled craft refreshers over clear ice.',
-    accentTint: '#E9DFD4',
+    accentTint: '#F4E9DC',
   },
   {
     match: /plate|dosa|idli|vada/i,
-    order: 4,
+    order: 7,
     tagline: 'Crisp griddled classics & steamed savories served piping hot at the counter.',
-    accentTint: '#F2E5D5',
-  },
-  {
-    match: /snack|sandwich|toast|bun|bakery/i,
-    order: 5,
-    tagline: 'Warm oven-toasted bites, Irani bun maska & flaky cafe pairings.',
-    accentTint: '#EFE3D7',
-  },
-  {
-    match: /dessert|sweet|cake|brownie|pastry/i,
-    order: 6,
-    tagline: 'Rich dark-cocoa bakes & small-batch sweets crafted daily.',
-    accentTint: '#EAE0D6',
+    accentTint: '#EFECE3',
   },
 ];
 
@@ -57,7 +63,7 @@ function getCategoryMeta(categoryName: string) {
     matched || {
       order: 50,
       tagline: 'Prepared fresh to order right behind the counter bar.',
-      accentTint: '#EFE2D5',
+      accentTint: '#F4E9DC',
     }
   );
 }
@@ -86,8 +92,9 @@ export function buildCategoryGroups(items: MenuItem[]): CategoryGroup[] {
   return entries.map(([name, groupItems], idx) => {
     const meta = getCategoryMeta(name);
     const spotlightItem =
-      groupItems.find((i) => /filter|vietnamese|dosa|masala|brownie|bun/i.test(i.name)) ||
-      groupItems[0];
+      groupItems.find((i) =>
+        /caramel macchiato|java chip|peri peri|butter croissant|cheesecake|truffle/i.test(i.name)
+      ) || groupItems[0];
 
     return {
       id: `cat-${slugifyCategory(name)}`,
@@ -103,5 +110,7 @@ export function buildCategoryGroups(items: MenuItem[]): CategoryGroup[] {
 }
 
 export function isSignatureItem(item: MenuItem): boolean {
-  return /vietnamese|filter coffee|masala dosa|bun maska|walnut brownie/i.test(item.name);
+  return /caramel macchiato|java chip|cold brew lemonade|peri peri paneer|butter croissant|baked cheesecake|truffle cake/i.test(
+    item.name
+  );
 }

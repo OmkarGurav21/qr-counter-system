@@ -9,6 +9,7 @@ gsap.registerPlugin(ScrollTrigger);
 interface ProductGridProps {
   items: MenuItem[];
   reduceMotion: boolean;
+  highlightedProductId: number | null;
   cart: Record<number, { qty: number }>;
   customizations: Record<number, ItemCustomization>;
   onOpenDetail: (item: MenuItem) => void;
@@ -19,61 +20,52 @@ interface ProductGridProps {
 export function ProductGrid({
   items,
   reduceMotion,
+  highlightedProductId,
   cart,
   customizations,
   onOpenDetail,
   onAdd,
   onRemove,
 }: ProductGridProps) {
-  const gridRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (reduceMotion || !gridRef.current) return;
-    const cards = gridRef.current.querySelectorAll('[data-product-card]');
-    if (!cards.length) return;
+    if (reduceMotion || !listRef.current) return;
+    const rows = listRef.current.querySelectorAll('[data-product-row]');
+    if (!rows.length) return;
 
     const ctx = gsap.context(() => {
       gsap.fromTo(
-        cards,
-        (i) => ({
-          opacity: 0,
-          y: 22,
-          x: i % 2 === 0 ? -12 : 12,
-          scale: 0.93,
-          rotateX: 5,
-        }),
+        rows,
+        { opacity: 0, y: 14, scale: 0.96 },
         {
           opacity: 1,
           y: 0,
-          x: 0,
           scale: 1,
-          rotateX: 0,
-          duration: 0.5,
-          stagger: 0.06,
+          duration: 0.42,
+          stagger: 0.045,
           ease: 'power2.out',
           clearProps: 'transform',
           scrollTrigger: {
-            trigger: gridRef.current,
-            start: 'top 88%',
+            trigger: listRef.current,
+            start: 'top 90%',
             once: true,
           },
         }
       );
-    }, gridRef);
+    }, listRef);
 
     return () => ctx.revert();
   }, [items.length, reduceMotion]);
 
   return (
-    <div
-      ref={gridRef}
-      className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4 perspective-stage"
-    >
+    <div ref={listRef} className="divide-y divide-[#DFCEBC]/75">
       {items.map((item) => (
         <ProductCard
           key={item.id}
           item={item}
           qty={cart[item.id]?.qty || 0}
+          isHighlighted={highlightedProductId === item.id}
           customization={customizations[item.id]}
           onOpenDetail={onOpenDetail}
           onAdd={onAdd}

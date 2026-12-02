@@ -1,8 +1,8 @@
 import { motion } from 'framer-motion';
-import { Clock, ReceiptText, ArrowRight } from 'lucide-react';
+import { Clock, ReceiptText, ArrowRight, ChevronDown } from 'lucide-react';
 import { FloatingHeroObject } from '../FloatingHero/FloatingHeroObject';
 import { CaramelBrushUnderline, FloatingBean3D } from '../CafeArtwork';
-import { heroHeadlineVariants } from '../../animations/motionVariants';
+import { heroHeadlineVariants, heroSubtitleVariants } from '../../animations/motionVariants';
 
 interface WelcomeHeroProps {
   cafeName: string;
@@ -14,6 +14,7 @@ interface WelcomeHeroProps {
   scrollY: number;
   onOpenOrders: () => void;
   onOpenOrderPass: (order: any) => void;
+  onExploreClick: () => void;
 }
 
 export function WelcomeHero({
@@ -26,11 +27,12 @@ export function WelcomeHero({
   scrollY,
   onOpenOrders,
   onOpenOrderPass,
+  onExploreClick,
 }: WelcomeHeroProps) {
   const parallaxY = reduceMotion ? 0 : Math.min(scrollY, 260);
 
   return (
-    <header className="relative min-h-[66svh] flex flex-col justify-between pt-4 pb-5 px-4 max-w-2xl mx-auto">
+    <header className="relative min-h-[70svh] flex flex-col justify-between pt-4 pb-5 px-4 max-w-2xl mx-auto">
       {/* Subtle organic cream-caramel backdrop aura */}
       <div
         className="pointer-events-none absolute -top-16 -left-16 w-52 h-52 rounded-full bg-[#EED7C5]/70 blur-xl"
@@ -111,7 +113,7 @@ export function WelcomeHero({
         </motion.button>
       )}
 
-      {/* Central Café Logo + Single Welcoming Note (no small text) */}
+      {/* Central Rotating Café Logo + Minimal Welcoming Copy */}
       <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center py-3">
         <FloatingHeroObject cafeName={cafeName} reduceMotion={reduceMotion} />
 
@@ -127,6 +129,33 @@ export function WelcomeHero({
             <CaramelBrushUnderline className="w-full h-2.5 -mt-0.5" />
           </span>
         </motion.h1>
+
+        <motion.p
+          variants={heroSubtitleVariants}
+          initial={reduceMotion ? 'visible' : 'hidden'}
+          animate="visible"
+          className="mt-2.5 text-sm text-[#7D6657] max-w-xs"
+        >
+          Discover something delicious today.
+        </motion.p>
+      </div>
+
+      {/* Subtle Scroll Indicator */}
+      <div className="relative z-10 flex justify-center">
+        <button
+          type="button"
+          onClick={onExploreClick}
+          className="inline-flex flex-col items-center gap-1 text-[#7D6657] hover:text-[#2C1A11] transition focus:outline-none"
+          aria-label="Scroll to explore menu"
+        >
+          <span className="font-mono text-[9px] uppercase tracking-[0.22em]">Scroll</span>
+          <motion.span
+            animate={reduceMotion ? undefined : { y: [0, 4, 0] }}
+            transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+          >
+            <ChevronDown className="w-4 h-4 text-[#9E532E]" />
+          </motion.span>
+        </button>
       </div>
     </header>
   );

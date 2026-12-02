@@ -1,63 +1,95 @@
-import { motion } from 'framer-motion';
-import { getCategoryIcon } from '../CafeArtwork';
+import { useEffect, useRef } from 'react';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { FloatingCategoryCard } from './FloatingCategoryCard';
-import { categoryTextVariants } from '../../animations/motionVariants';
-import type { CategoryGroup, MenuItem } from '../../types/menu';
+import type { CategoryGroup } from '../../types/menu';
+
+gsap.registerPlugin(ScrollTrigger);
 
 interface CategoryHeroProps {
   group: CategoryGroup;
   index: number;
   reduceMotion: boolean;
-  onSelectItem: (item: MenuItem) => void;
+  onSelectCategory: () => void;
 }
 
-export function CategoryHero({ group, index, reduceMotion, onSelectItem }: CategoryHeroProps) {
-  const CatIcon = getCategoryIcon(group.name);
+export function CategoryHero({ group, index, reduceMotion, onSelectCategory }: CategoryHeroProps) {
+  const textRef = useRef<HTMLDivElement>(null);
   const reverseOnDesktop = index % 2 === 1;
 
+  useEffect(() => {
+    if (reduceMotion || !textRef.current) return;
+    const parts = textRef.current.querySelectorAll('[data-cat-stagger]');
+    if (!parts.length) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        parts,
+        { opacity: 0, y: 18 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.55,
+          stagger: 0.09,
+          ease: 'power2.out',
+          clearProps: 'transform',
+          scrollTrigger: {
+            trigger: textRef.current,
+            start: 'top 86%',
+            once: true,
+          },
+        }
+      );
+    }, textRef);
+
+    return () => ctx.revert();
+  }, [reduceMotion]);
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div
-        className={`grid grid-cols-1 sm:grid-cols-12 gap-4 sm:gap-6 items-center ${
+        className={`grid grid-cols-1 sm:grid-cols-12 gap-5 sm:gap-8 items-center ${
           reverseOnDesktop ? 'sm:[&>*:first-child]:order-2 sm:[&>*:last-child]:order-1' : ''
         }`}
       >
-        {/* Editorial Category Typography */}
-        <motion.div
-          variants={categoryTextVariants}
-          className="sm:col-span-6 space-y-2"
-        >
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFE2D5] border border-[#E2D0BE] px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#56321F]">
-              <CatIcon className="w-3 h-3 text-[#9E532E]" />
-              {group.indexLabel} · {group.items.length}{' '}
-              {group.items.length === 1 ? 'Item' : 'Items'}
-            </span>
-          </div>
+        {/* Minimal Editorial Typography */}
+        <div ref={textRef} className="sm:col-span-6 space-y-2">
+          <span
+            data-cat-stagger
+            className="inline-block font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-[#9E532E]"
+          >
+            {group.indexLabel} / {String(group.items.length).padStart(2, '0')} ITEMS
+          </span>
 
-          <h2 className="font-display font-bold text-[26px] sm:text-[32px] leading-[1.08] tracking-[-0.02em] text-[#2C1A11]">
+          <h2
+            data-cat-stagger
+            className="font-display font-bold text-[30px] sm:text-[38px] leading-[1.04] tracking-[-0.025em] text-[#2C1A11]"
+          >
             {group.name}
           </h2>
 
-          <p className="text-xs sm:text-sm text-[#7D6657] leading-relaxed max-w-sm">
+          <p
+            data-cat-stagger
+            className="text-xs sm:text-sm text-[#7D6657] leading-relaxed max-w-sm"
+          >
             {group.tagline}
           </p>
-        </motion.div>
+        </div>
 
-        {/* Floating 3D Category Showcase Card */}
+        {/* Sculpted Floating Category Food Photography */}
         <div className="sm:col-span-6">
           <FloatingCategoryCard
             item={group.spotlightItem}
             categoryIndex={index}
             categoryName={group.name}
             reduceMotion={reduceMotion}
-            onSelect={onSelectItem}
+            onSelect={onSelectCategory}
           />
         </div>
       </div>
 
-      {/* Subtle Editorial Divider */}
-      <div className="h-px w-full bg-gradient-to-r from-[#DFCEBC] via-[#E8D8C8] to-transparent" />
+      {/* Clean Editorial Hairline Rule */}
+      <div className="h-px w-full bg-gradient-to-r from-[#D9C5B2] via-[#E8D8C8] to-transparent" />
     </div>
   );
 }
