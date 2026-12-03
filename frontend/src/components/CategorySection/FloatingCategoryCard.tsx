@@ -15,9 +15,8 @@ interface FloatingCategoryCardProps {
 }
 
 /**
- * Immersive sculpted category photography (no boxed card clutter).
- * Uses varied GSAP ScrollTrigger directional entrances, scale-forward settle,
- * subtle X/Y rotation, and layered scroll parallax.
+ * Bidirectional scroll-driven sculpted category photography.
+ * Replays smoothly whenever scrolling back and forth across the viewport.
  */
 export function FloatingCategoryCard({
   item,
@@ -46,6 +45,7 @@ export function FloatingCategoryCard({
     const settleY = categoryIndex % 2 === 0 ? -2.5 : 2.5;
 
     const ctx = gsap.context(() => {
+      // Bidirectional entrance/exit as user scrolls back and forth
       gsap.fromTo(visualRef.current, fromVars, {
         opacity: 1,
         x: 0,
@@ -54,21 +54,22 @@ export function FloatingCategoryCard({
         rotateY: settleY,
         rotateX: 1,
         rotateZ: 0,
-        duration: 0.78,
+        duration: 0.65,
         ease: 'power3.out',
         scrollTrigger: {
           trigger: stageRef.current,
-          start: 'top 86%',
-          once: true,
+          start: 'top 94%',
+          end: 'bottom 6%',
+          toggleActions: 'play reverse play reverse',
         },
       });
 
-      // Layered parallax: foreground visual travels slightly faster than text
+      // Continuous scroll-scrubbed layered parallax
       gsap.fromTo(
         stageRef.current,
-        { y: 16 },
+        { y: 18 },
         {
-          y: -16,
+          y: -18,
           ease: 'none',
           scrollTrigger: {
             trigger: stageRef.current,
@@ -82,16 +83,17 @@ export function FloatingCategoryCard({
       if (shadowRef.current) {
         gsap.fromTo(
           shadowRef.current,
-          { scale: 0.75, opacity: 0.12 },
+          { scale: 0.72, opacity: 0.1 },
           {
             scale: 1,
             opacity: 0.24,
-            duration: 0.78,
+            duration: 0.65,
             ease: 'power3.out',
             scrollTrigger: {
               trigger: stageRef.current,
-              start: 'top 86%',
-              once: true,
+              start: 'top 94%',
+              end: 'bottom 6%',
+              toggleActions: 'play reverse play reverse',
             },
           }
         );
@@ -101,7 +103,6 @@ export function FloatingCategoryCard({
     return () => ctx.revert();
   }, [categoryIndex, reduceMotion]);
 
-  // Alternate silhouette curves cleanly across categories for editorial variety
   const shapeClass =
     categoryIndex % 3 === 0
       ? 'rounded-[96px_96px_32px_32px]'

@@ -25,18 +25,18 @@ export function CategoryHero({ group, index, reduceMotion, onSelectCategory }: C
     const ctx = gsap.context(() => {
       gsap.fromTo(
         parts,
-        { opacity: 0, y: 18 },
+        { opacity: 0, y: 20 },
         {
           opacity: 1,
           y: 0,
-          duration: 0.55,
-          stagger: 0.09,
+          duration: 0.48,
+          stagger: 0.08,
           ease: 'power2.out',
-          clearProps: 'transform',
           scrollTrigger: {
             trigger: textRef.current,
-            start: 'top 86%',
-            once: true,
+            start: 'top 94%',
+            end: 'bottom 6%',
+            toggleActions: 'play reverse play reverse',
           },
         }
       );

@@ -3,7 +3,6 @@ import { motion } from 'framer-motion';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { CounterSealStamp, FloatingBean3D } from '../CafeArtwork';
-import { heroObjectVariants } from '../../animations/motionVariants';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -13,8 +12,8 @@ interface FloatingHeroObjectProps {
 }
 
 /**
- * Uses the rotating CounterSealStamp logo at the top hero with
- * CSS 3D perspective, floating beans, and automatic GSAP ScrollTrigger parallax.
+ * Scroll-driven rotating CounterSealStamp logo with CSS 3D perspective,
+ * floating beans, and bidirectional GSAP ScrollTrigger parallax/scale.
  */
 export function FloatingHeroObject({ reduceMotion }: FloatingHeroObjectProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -30,61 +29,74 @@ export function FloatingHeroObject({ reduceMotion }: FloatingHeroObjectProps) {
       if (logoLayerRef.current) {
         gsap.fromTo(
           logoLayerRef.current,
-          { y: 0, rotateX: 4, rotateY: -4, scale: 1 },
+          { y: 0, rotateX: 3, rotateY: -3, scale: 1, opacity: 1 },
           {
-            y: -22,
-            rotateX: 10,
-            rotateY: 6,
-            scale: 0.94,
+            y: -30,
+            rotateX: 12,
+            rotateY: 8,
+            scale: 0.86,
+            opacity: 0.25,
             ease: 'none',
             scrollTrigger: {
               trigger: containerRef.current,
-              start: 'top top',
+              start: 'top 10%',
               end: 'bottom top',
-              scrub: 0.6,
+              scrub: 0.5,
             },
           }
         );
       }
 
       if (beansBackRef.current) {
-        gsap.to(beansBackRef.current, {
-          y: -12,
-          ease: 'none',
-          scrollTrigger: {
-            trigger: containerRef.current,
-            start: 'top top',
-            end: 'bottom top',
-            scrub: 0.6,
-          },
-        });
+        gsap.fromTo(
+          beansBackRef.current,
+          { y: 0 },
+          {
+            y: -18,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: containerRef.current,
+              start: 'top 10%',
+              end: 'bottom top',
+              scrub: 0.5,
+            },
+          }
+        );
       }
 
       if (beansFrontRef.current) {
-        gsap.to(beansFrontRef.current, {
-          y: -34,
-          ease: 'none',
-          scrollTrigger: {
-            trigger: containerRef.current,
-            start: 'top top',
-            end: 'bottom top',
-            scrub: 0.6,
-          },
-        });
+        gsap.fromTo(
+          beansFrontRef.current,
+          { y: 0 },
+          {
+            y: -44,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: containerRef.current,
+              start: 'top 10%',
+              end: 'bottom top',
+              scrub: 0.5,
+            },
+          }
+        );
       }
 
       if (shadowRef.current) {
-        gsap.to(shadowRef.current, {
-          scale: 0.84,
-          opacity: 0.14,
-          ease: 'none',
-          scrollTrigger: {
-            trigger: containerRef.current,
-            start: 'top top',
-            end: 'bottom top',
-            scrub: 0.6,
-          },
-        });
+        gsap.fromTo(
+          shadowRef.current,
+          { scale: 1, opacity: 0.22 },
+          {
+            scale: 0.78,
+            opacity: 0.08,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: containerRef.current,
+              start: 'top 10%',
+              end: 'bottom top',
+              scrub: 0.5,
+            },
+          }
+        );
       }
     }, containerRef);
 
@@ -92,11 +104,8 @@ export function FloatingHeroObject({ reduceMotion }: FloatingHeroObjectProps) {
   }, [reduceMotion]);
 
   return (
-    <motion.div
+    <div
       ref={containerRef}
-      variants={heroObjectVariants}
-      initial={reduceMotion ? 'visible' : 'hidden'}
-      animate="visible"
       className="relative w-full h-[200px] sm:h-[236px] flex items-center justify-center select-none pointer-events-none perspective-stage"
     >
       {/* Warm Caramel Ambient Halo */}
@@ -145,6 +154,6 @@ export function FloatingHeroObject({ reduceMotion }: FloatingHeroObjectProps) {
           <FloatingBean3D className="w-5 h-7 bean-drift-a" rotation={-18} />
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }

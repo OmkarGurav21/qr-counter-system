@@ -31,28 +31,30 @@ export function ProductGrid({
 
   useEffect(() => {
     if (reduceMotion || !listRef.current) return;
-    const rows = listRef.current.querySelectorAll('[data-product-row]');
+    const rows = Array.from(listRef.current.querySelectorAll<HTMLElement>('[data-product-row]'));
     if (!rows.length) return;
 
     const ctx = gsap.context(() => {
-      gsap.fromTo(
-        rows,
-        { opacity: 0, y: 14, scale: 0.96 },
-        {
-          opacity: 1,
-          y: 0,
-          scale: 1,
-          duration: 0.42,
-          stagger: 0.045,
-          ease: 'power2.out',
-          clearProps: 'transform',
-          scrollTrigger: {
-            trigger: listRef.current,
-            start: 'top 90%',
-            once: true,
-          },
-        }
-      );
+      rows.forEach((row, idx) => {
+        gsap.fromTo(
+          row,
+          { opacity: 0, y: 16, scale: 0.95 },
+          {
+            opacity: 1,
+            y: 0,
+            scale: 1,
+            duration: 0.38,
+            delay: (idx % 3) * 0.03,
+            ease: 'power2.out',
+            scrollTrigger: {
+              trigger: row,
+              start: 'top 96%',
+              end: 'bottom 4%',
+              toggleActions: 'play reverse play reverse',
+            },
+          }
+        );
+      });
     }, listRef);
 
     return () => ctx.revert();

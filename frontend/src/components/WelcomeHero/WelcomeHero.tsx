@@ -1,8 +1,12 @@
+import { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Clock, ReceiptText, ArrowRight, ChevronDown } from 'lucide-react';
 import { FloatingHeroObject } from '../FloatingHero/FloatingHeroObject';
 import { CaramelBrushUnderline, FloatingBean3D } from '../CafeArtwork';
-import { heroHeadlineVariants, heroSubtitleVariants } from '../../animations/motionVariants';
+
+gsap.registerPlugin(ScrollTrigger);
 
 interface WelcomeHeroProps {
   cafeName: string;
@@ -29,10 +33,61 @@ export function WelcomeHero({
   onOpenOrderPass,
   onExploreClick,
 }: WelcomeHeroProps) {
+  const headerRef = useRef<HTMLElement>(null);
+  const heroCopyRef = useRef<HTMLDivElement>(null);
+  const scrollCueRef = useRef<HTMLDivElement>(null);
   const parallaxY = reduceMotion ? 0 : Math.min(scrollY, 260);
 
+  useEffect(() => {
+    if (reduceMotion || !headerRef.current) return;
+
+    const ctx = gsap.context(() => {
+      if (heroCopyRef.current) {
+        gsap.fromTo(
+          heroCopyRef.current,
+          { y: 0, opacity: 1, scale: 1 },
+          {
+            y: -26,
+            opacity: 0.12,
+            scale: 0.95,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: headerRef.current,
+              start: 'top top',
+              end: 'bottom top',
+              scrub: 0.5,
+            },
+          }
+        );
+      }
+
+      if (scrollCueRef.current) {
+        gsap.fromTo(
+          scrollCueRef.current,
+          { y: 0, opacity: 1 },
+          {
+            y: 12,
+            opacity: 0,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: headerRef.current,
+              start: 'top top',
+              end: '45% top',
+              scrub: 0.4,
+            },
+          }
+        );
+      }
+    }, headerRef);
+
+    return () => ctx.revert();
+  }, [reduceMotion]);
+
   return (
-    <header className="relative min-h-[70svh] flex flex-col justify-between pt-4 pb-5 px-4 max-w-2xl mx-auto">
+    <header
+      ref={headerRef}
+      className="relative min-h-[70svh] flex flex-col justify-between pt-4 pb-5 px-4 max-w-2xl mx-auto"
+    >
       {/* Subtle organic cream-caramel backdrop aura */}
       <div
         className="pointer-events-none absolute -top-16 -left-16 w-52 h-52 rounded-full bg-[#EED7C5]/70 blur-xl"
@@ -91,12 +146,10 @@ export function WelcomeHero({
 
       {/* Slim Active Order Live Banner (only when customer has an active order) */}
       {primaryActiveOrder && (
-        <motion.button
+        <button
           type="button"
-          initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
           onClick={() => onOpenOrderPass(primaryActiveOrder)}
-          className="relative z-20 mt-2.5 w-full rounded-2xl bg-[#56321F] text-white px-4 py-2.5 flex items-center justify-between gap-3 shadow-card text-left"
+          className="relative z-20 mt-2.5 w-full rounded-2xl bg-[#56321F] text-white px-4 py-2.5 flex items-center justify-between gap-3 shadow-card text-left transition active:scale-[0.99]"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-2 h-2 rounded-full bg-emerald-400 pulse-dot shrink-0" />
@@ -110,38 +163,30 @@ export function WelcomeHero({
             </p>
           </div>
           <ArrowRight className="w-4 h-4 shrink-0 text-[#EED7C5]" />
-        </motion.button>
+        </button>
       )}
 
-      {/* Central Rotating Café Logo + Minimal Welcoming Copy */}
+      {/* Central Rotating Café Logo + Scroll-Responsive Welcoming Copy */}
       <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center py-3">
         <FloatingHeroObject cafeName={cafeName} reduceMotion={reduceMotion} />
 
-        <motion.h1
-          variants={heroHeadlineVariants}
-          initial={reduceMotion ? 'visible' : 'hidden'}
-          animate="visible"
-          className="mt-2 font-display font-bold text-[32px] sm:text-[42px] leading-[1.06] tracking-[-0.025em] text-[#2C1A11]"
-        >
-          Good coffee.{' '}
-          <span className="relative inline-block text-[#9E532E] italic font-semibold">
-            Good moments.
-            <CaramelBrushUnderline className="w-full h-2.5 -mt-0.5" />
-          </span>
-        </motion.h1>
+        <div ref={heroCopyRef} className="will-change-transform flex flex-col items-center">
+          <h1 className="mt-2 font-display font-bold text-[32px] sm:text-[42px] leading-[1.06] tracking-[-0.025em] text-[#2C1A11]">
+            Good coffee.{' '}
+            <span className="relative inline-block text-[#9E532E] italic font-semibold">
+              Good moments.
+              <CaramelBrushUnderline className="w-full h-2.5 -mt-0.5" />
+            </span>
+          </h1>
 
-        <motion.p
-          variants={heroSubtitleVariants}
-          initial={reduceMotion ? 'visible' : 'hidden'}
-          animate="visible"
-          className="mt-2.5 text-sm text-[#7D6657] max-w-xs"
-        >
-          Discover something delicious today.
-        </motion.p>
+          <p className="mt-2.5 text-sm text-[#7D6657] max-w-xs">
+            Discover something delicious today.
+          </p>
+        </div>
       </div>
 
       {/* Subtle Scroll Indicator */}
-      <div className="relative z-10 flex justify-center">
+      <div ref={scrollCueRef} className="relative z-10 flex justify-center will-change-transform">
         <button
           type="button"
           onClick={onExploreClick}
