@@ -1,5 +1,7 @@
+import { useNavigate } from 'react-router-dom';
 import { CategoryHero } from './CategoryHero';
 import { ProductGrid } from '../ProductGrid/ProductGrid';
+import { getFeaturedCategoryItems } from '../../data/menuData';
 import type { CategoryGroup, ItemCustomization, MenuItem } from '../../types/menu';
 
 const SECTION_TINTS = [
@@ -33,14 +35,12 @@ export function CategorySection({
   onAdd,
   onRemove,
 }: CategorySectionProps) {
+  const navigate = useNavigate();
   const bgTint = SECTION_TINTS[index % SECTION_TINTS.length];
+  const featuredItems = getFeaturedCategoryItems(group.items, 4);
 
-  const handleScrollToCategoryProducts = () => {
-    const el = document.getElementById(`${group.id}-items`);
-    el?.scrollIntoView({
-      behavior: reduceMotion ? 'auto' : 'smooth',
-      block: 'start',
-    });
+  const handleOpenCategoryPage = () => {
+    navigate(`/menu/category/${group.slug}`);
   };
 
   return (
@@ -61,12 +61,12 @@ export function CategorySection({
           group={group}
           index={index}
           reduceMotion={reduceMotion}
-          onSelectCategory={handleScrollToCategoryProducts}
+          onSelectCategory={handleOpenCategoryPage}
         />
 
         <div id={`${group.id}-items`} className="scroll-mt-5">
           <ProductGrid
-            items={group.items}
+            items={featuredItems}
             reduceMotion={reduceMotion}
             highlightedProductId={highlightedProductId}
             cart={cart}

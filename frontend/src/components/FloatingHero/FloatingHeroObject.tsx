@@ -140,7 +140,7 @@ export function FloatingHeroObject({ reduceMotion }: FloatingHeroObjectProps) {
         >
           <CounterSealStamp
             className="w-44 h-44 sm:w-52 sm:h-52"
-            iconClassName="w-11 h-11 sm:w-12 sm:h-12"
+            iconClassName="w-20 h-20 sm:w-24 sm:h-24"
           />
         </motion.div>
       </div>

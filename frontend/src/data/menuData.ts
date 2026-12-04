@@ -114,3 +114,19 @@ export function isSignatureItem(item: MenuItem): boolean {
     item.name
   );
 }
+
+/**
+ * Returns up to `maxCount` featured items for the main /menu preview:
+ * keeps lists with <= maxCount items as-is, and for larger categories (e.g. 10-15 items)
+ * prioritizes signature and higher-priced items.
+ */
+export function getFeaturedCategoryItems(items: MenuItem[], maxCount = 4): MenuItem[] {
+  if (items.length <= maxCount) return items;
+  return [...items]
+    .sort((a, b) => {
+      const sigDiff = Number(isSignatureItem(b)) - Number(isSignatureItem(a));
+      if (sigDiff !== 0) return sigDiff;
+      return Number(b.price) - Number(a.price);
+    })
+    .slice(0, maxCount);
+}

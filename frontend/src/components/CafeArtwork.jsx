@@ -240,9 +240,120 @@ export function CaramelBrushUnderline({ className = '' }) {
 }
 
 /**
+ * Minimal monoline cat-drinking-coffee emblem.
+ */
+export function CatCoffeeLogo({ className = 'w-10 h-10', strokeWidth = 3.6 }) {
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      {/* Cat silhouette: left body, pointed ears, right cheek */}
+      <path
+        d="M24 80 L27.5 23.5 C27.8 21.8 29.6 21.2 30.8 22.4 L37.5 28.5 C43.5 27.2 49.5 27.1 55 28 L61.8 19.8 C63 18.4 65.2 19 65.6 20.8 L67.8 34.5"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Happy closed eyes */}
+      <path
+        d="M35.5 41.5 Q39.5 37.5 43.5 41.2"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      <path
+        d="M54.5 39.8 Q58.5 35.8 62.5 39.5"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      {/* Nose */}
+      <path
+        d="M47 44.2 L52 44.2 L49.5 47.4 Z"
+        fill="currentColor"
+        stroke="currentColor"
+        strokeWidth={Math.max(1.5, strokeWidth * 0.45)}
+        strokeLinejoin="round"
+      />
+      {/* Left & right whiskers */}
+      <path
+        d="M31 47.2 L18.5 50.2 M31 52.5 L19.5 56.8"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      <path
+        d="M64.5 44.2 L74.5 44.8 M64.5 49 L75.5 50.8"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      {/* Cheek smile & straw */}
+      <path
+        d="M44.5 47.5 Q50.5 53 45.5 60.5"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      <path
+        d="M48 54 L69.5 54 L66.2 68.5"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Cat paw holding the cup */}
+      <path
+        d="M35 61.5 C46 63.5 56.5 65.5 56.5 70 C56.5 74.5 46 74.5 35.5 73.5"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Iced coffee cup */}
+      <ellipse
+        cx="68.5"
+        cy="66.5"
+        rx="11"
+        ry="4.2"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+      />
+      <path
+        d="M57.6 67.5 L57 79.5 C56.8 84.8 61.5 88.2 67.2 88.2 C72.5 88.2 76.2 84.5 77.2 79.2 L79.4 67.5"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Ice / pearls inside cup */}
+      <circle
+        cx="62.5"
+        cy="75.5"
+        r="2.6"
+        stroke="currentColor"
+        strokeWidth={Math.max(2, strokeWidth * 0.72)}
+      />
+      <circle cx="71.2" cy="74.8" r="2.5" fill="currentColor" />
+      <circle
+        cx="68"
+        cy="82"
+        r="2.4"
+        stroke="currentColor"
+        strokeWidth={Math.max(2, strokeWidth * 0.72)}
+      />
+    </svg>
+  );
+}
+
+/**
  * Minimal architectural rotating counter seal stamp (Nomad footer motif).
  */
-export function CounterSealStamp({ className = '', iconClassName = 'w-5 h-5' }) {
+export function CounterSealStamp({ className = '', iconClassName = 'w-8 h-8' }) {
   const uid = useId().replace(/:/g, '');
   const cleanLabel = 'GARIX BREW · COUNTER ORDER · FRESH DAILY · ';
   return (
@@ -266,7 +377,7 @@ export function CounterSealStamp({ className = '', iconClassName = 'w-5 h-5' }) 
         </text>
       </svg>
       <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-        <Coffee className={`text-[#56321F] ${iconClassName}`} />
+        <CatCoffeeLogo className={`text-[#56321F] ${iconClassName}`} strokeWidth={3.6} />
       </div>
     </div>
   );

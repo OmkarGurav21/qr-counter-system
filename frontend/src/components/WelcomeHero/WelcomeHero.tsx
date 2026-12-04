@@ -4,7 +4,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Clock, ReceiptText, ArrowRight, ChevronDown } from 'lucide-react';
 import { FloatingHeroObject } from '../FloatingHero/FloatingHeroObject';
-import { CaramelBrushUnderline, FloatingBean3D } from '../CafeArtwork';
+import { CaramelBrushUnderline, CatCoffeeLogo, FloatingBean3D } from '../CafeArtwork';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -114,9 +114,14 @@ export function WelcomeHero({
 
       {/* Minimal Top Bar: Café Brand + Queue Wait + Orders */}
       <div className="relative z-20 flex items-center justify-between gap-2">
-        <p className="font-display font-bold text-base sm:text-lg text-[#2C1A11] truncate">
-          {cafeName}
-        </p>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#56321F] text-[#FAF3EC] shadow-sm shrink-0">
+            <CatCoffeeLogo className="w-5 h-5" strokeWidth={4.2} />
+          </span>
+          <p className="font-display font-bold text-base sm:text-lg text-[#2C1A11] truncate">
+            {cafeName}
+          </p>
+        </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 border border-[#E8D8C8] px-3 py-1.5 text-xs font-semibold text-[#2C1A11] shadow-sm font-tabular">
