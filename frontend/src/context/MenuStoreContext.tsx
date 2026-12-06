@@ -9,17 +9,11 @@ import {
 } from 'react';
 import {
   ArrowRight,
-  BellRing,
   Check,
-  CheckCircle2,
   ChefHat,
-  Clock,
   MessageCircle,
   Minus,
   Plus,
-  ReceiptText,
-  RefreshCw,
-  RotateCcw,
   Sparkles,
   User,
   X,
@@ -34,11 +28,13 @@ import TokenTrackerCard from '../components/TokenTrackerCard';
 import { CafeItemPhoto, getItemCustomOptions } from '../components/CafeArtwork';
 import type { CategoryGroup, ItemCustomization, MenuItem } from '../types/menu';
 
+export type DockTab = 'orders' | 'ai' | 'categories' | null;
+
 const CUSTOMER_STORAGE_KEY = 'garix_counter_customer';
 const CART_STORAGE_KEY = 'garix_counter_cart_v1';
 const CUSTOM_STORAGE_KEY = 'garix_counter_custom_v1';
 
-function formatDisplayPhone(raw = '') {
+export function formatDisplayPhone(raw = '') {
   const digits = String(raw).replace(/\D/g, '');
   if (!digits) return '';
   if (digits.length === 10) return `+91 ${digits}`;
@@ -66,9 +62,17 @@ interface MenuStoreContextValue {
   itemCustomizations: Record<number, ItemCustomization>;
   totalAmount: number;
   totalItems: number;
-  addItem: (item: MenuItem) => void;
+  addItem: (
+    item: MenuItem,
+    customOverride?: { primary?: string; secondary?: string }
+  ) => void;
   removeItem: (item: MenuItem) => void;
   openItemDetailSheet: (item: MenuItem) => void;
+  activeDockTab: DockTab;
+  setActiveDockTab: (tab: DockTab) => void;
+  pendingAiQuery: string | null;
+  openAiWithQuery: (query?: string) => void;
+  clearPendingAiQuery: () => void;
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
   checkoutOpen: boolean;
@@ -78,8 +82,10 @@ interface MenuStoreContextValue {
   recentOrders: any[];
   activeOrders: any[];
   primaryActiveOrder: any;
+  refreshingOrders: boolean;
   syncSavedOrders: (ordersList?: any[]) => Promise<void>;
   handleOpenOrderPass: (order: any) => Promise<void>;
+  handleReorderItems: (order: any) => void;
   completedOrder: any;
   handleNewOrder: () => void;
 }
@@ -121,9 +127,25 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
     }
   });
 
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [activeDockTab, setActiveDockTab] = useState<DockTab>(null);
+  const [pendingAiQuery, setPendingAiQuery] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const searchOpen = activeDockTab === 'ai';
+  const setSearchOpen = (open: boolean) => setActiveDockTab(open ? 'ai' : null);
+  const ordersDrawerOpen = activeDockTab === 'orders';
+  const setOrdersDrawerOpen = (open: boolean) => setActiveDockTab(open ? 'orders' : null);
+
+  const openAiWithQuery = (query?: string) => {
+    const clean = String(query || '').trim();
+    if (clean) {
+      setPendingAiQuery(clean);
+    }
+    setActiveDockTab('ai');
+  };
+
+  const clearPendingAiQuery = () => setPendingAiQuery(null);
 
   // Dish detail & customization sheet
   const [detailItem, setDetailItem] = useState<MenuItem | null>(null);
@@ -143,7 +165,6 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
   const [checkoutSession, setCheckoutSession] = useState<any>(null);
   const [completedOrder, setCompletedOrder] = useState<any>(null);
   const [recentOrders, setRecentOrders] = useState<any[]>(() => getOrderHistory());
-  const [ordersDrawerOpen, setOrdersDrawerOpen] = useState(false);
   const [refreshingOrders, setRefreshingOrders] = useState(false);
   const [ordersWsLive, setOrdersWsLive] = useState(false);
   const lastKnownStatusesRef = useRef<Record<number, string>>({});
@@ -332,7 +353,10 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
       .catch(() => setUpsells([]));
   }, [checkoutOpen, cartItems]);
 
-  const addItem = (item: MenuItem) => {
+  const addItem = (
+    item: MenuItem,
+    customOverride?: { primary?: string; secondary?: string }
+  ) => {
     setCart((prev) => ({
       ...prev,
       [item.id]: {
@@ -340,6 +364,18 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
         qty: (prev[item.id]?.qty || 0) + 1,
       },
     }));
+    if (customOverride && (customOverride.primary || customOverride.secondary)) {
+      const opts = getItemCustomOptions(item);
+      setItemCustomizations((prev) => ({
+        ...prev,
+        [item.id]: {
+          primaryLabel: opts.primaryLabel,
+          primary: customOverride.primary || prev[item.id]?.primary || opts.primaryChoices[0],
+          secondaryLabel: opts.secondaryLabel,
+          secondary: customOverride.secondary || prev[item.id]?.secondary || opts.secondaryChoices[0],
+        },
+      }));
+    }
   };
 
   const removeItem = (item: MenuItem) => {
@@ -501,7 +537,13 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
       return next;
     });
     setOrdersDrawerOpen(false);
+    setActiveDockTab(null);
     setCheckoutOpen(true);
+  };
+
+  const handleSetCheckoutOpen = (open: boolean) => {
+    if (open) setActiveDockTab(null);
+    setCheckoutOpen(open);
   };
 
   const detailOpts = detailItem ? getItemCustomOptions(detailItem) : null;
@@ -522,17 +564,24 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
     addItem,
     removeItem,
     openItemDetailSheet,
+    activeDockTab,
+    setActiveDockTab,
+    pendingAiQuery,
+    openAiWithQuery,
+    clearPendingAiQuery,
     searchOpen,
     setSearchOpen,
     checkoutOpen,
-    setCheckoutOpen,
+    setCheckoutOpen: handleSetCheckoutOpen,
     ordersDrawerOpen,
     setOrdersDrawerOpen,
     recentOrders,
     activeOrders,
     primaryActiveOrder,
+    refreshingOrders,
     syncSavedOrders,
     handleOpenOrderPass,
+    handleReorderItems,
     completedOrder,
     handleNewOrder,
   };
@@ -552,7 +601,7 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
       {/* ITEM DETAIL & CUSTOMIZATION SHEET */}
       {!completedOrder && detailItem && detailOpts && (
         <div
-          className="fixed inset-0 z-40 bg-black/55 animate-fade-overlay flex items-end sm:items-center justify-center"
+          className="fixed inset-0 z-[60] bg-black/55 animate-fade-overlay flex items-end sm:items-center justify-center"
           onClick={() => setDetailItem(null)}
         >
           <div
@@ -665,7 +714,7 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
       {/* EXPRESS CHECKOUT BOTTOM SHEET */}
       {!completedOrder && checkoutOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/55 animate-fade-overlay flex items-end sm:items-center justify-center"
+          className="fixed inset-0 z-[60] bg-black/55 animate-fade-overlay flex items-end sm:items-center justify-center"
           onClick={() => setCheckoutOpen(false)}
         >
           <div
@@ -746,12 +795,13 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
               </div>
 
               {upsells.length > 0 && (
-                <div className="bg-[#EFE2D5] border border-[#E3CCB6] rounded-3xl p-4">
-                  <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] font-bold text-[#56321F] mb-2.5">
-                    <Sparkles className="w-3.5 h-3.5 text-[#9E532E]" />
-                    Pairs Best With Your Bag
-                  </div>
-                  <div className="space-y-2">
+                <div className="ai-glare-card border border-[#DFB995] rounded-3xl p-4">
+                  <div className="relative z-10">
+                    <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.12em] font-bold text-[#56321F] mb-2.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#9E532E]" />
+                      Pairs Best With Your Bag · Garix AI
+                    </div>
+                    <div className="space-y-2">
                     {upsells.map((u) => (
                       <div
                         key={u.id}
@@ -781,6 +831,7 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
                         </button>
                       </div>
                     ))}
+                    </div>
                   </div>
                 </div>
               )}
@@ -867,168 +918,6 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
                 {!submitting && <ArrowRight className="w-4 h-4" />}
               </button>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* MY ORDERS & LIVE STATUS DRAWER */}
-      {!completedOrder && ordersDrawerOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-black/55 animate-fade-overlay flex items-end sm:items-center justify-center"
-          onClick={() => setOrdersDrawerOpen(false)}
-        >
-          <div
-            className="animate-sheet-up bg-[#FAF3EC] w-full sm:max-w-lg max-h-[88vh] overflow-y-auto hide-scrollbar rounded-t-[32px] sm:rounded-[32px] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="sticky top-0 bg-[#FAF3EC]/95 backdrop-blur border-b border-[#E8D8C8] px-6 py-4 flex items-center justify-between z-10">
-              <div>
-                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9E532E]">
-                  Live Token History
-                </span>
-                <h2 className="font-display font-bold text-lg text-[#2C1A11]">
-                  Your Counter Orders
-                </h2>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => syncSavedOrders()}
-                  disabled={refreshingOrders}
-                  className="w-9 h-9 rounded-full bg-white hover:bg-[#EFE2D5] border border-[#E8D8C8] flex items-center justify-center text-[#2C1A11]"
-                  aria-label="Refresh order statuses"
-                >
-                  <RefreshCw className={`w-4 h-4 ${refreshingOrders ? 'animate-spin' : ''}`} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOrdersDrawerOpen(false)}
-                  className="w-9 h-9 rounded-full bg-white hover:bg-[#EFE2D5] border border-[#E8D8C8] flex items-center justify-center text-[#2C1A11]"
-                  aria-label="Close orders drawer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="p-5 space-y-3">
-              {recentOrders.length === 0 ? (
-                <div className="rounded-3xl bg-white border border-[#E8D8C8] p-8 text-center space-y-2">
-                  <ReceiptText className="w-8 h-8 text-[#9E532E] mx-auto" />
-                  <p className="font-display font-bold text-base text-[#2C1A11]">
-                    No orders on this phone yet
-                  </p>
-                  <p className="text-xs text-[#7D6657]">
-                    Once you pay for an order, your live Token # and past receipts stay right here
-                    even when starting a new order.
-                  </p>
-                </div>
-              ) : (
-                recentOrders.map((ord) => {
-                  const isReady = ord.status === 'ready';
-                  const isPreparing = ord.status === 'preparing';
-                  const isCompleted = ord.status === 'completed';
-                  const orderTime = ord.paid_at || ord.created_at;
-                  const timeLabel = orderTime
-                    ? new Date(orderTime).toLocaleTimeString('en-IN', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })
-                    : '';
-
-                  return (
-                    <div
-                      key={ord.id}
-                      className={`rounded-3xl border p-4 space-y-3 transition ${
-                        isReady
-                          ? 'bg-[#EEFBF3] border-[#A7DFBE]'
-                          : 'bg-white border-[#E8D8C8] shadow-sm'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-display font-bold text-xl text-[#2C1A11] font-tabular">
-                              #{ord.token_no || ord.id}
-                            </span>
-                            <span
-                              className={`inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-[0.12em] px-2.5 py-0.5 rounded-full font-bold ${
-                                isReady
-                                  ? 'bg-emerald-600 text-white'
-                                  : isPreparing
-                                  ? 'bg-amber-300 text-[#2C1A11]'
-                                  : isCompleted
-                                  ? 'bg-[#EFE2D5] text-[#56321F]'
-                                  : 'bg-[#56321F] text-[#EED7C5]'
-                              }`}
-                            >
-                              {isReady ? (
-                                <BellRing className="w-3 h-3" />
-                              ) : isPreparing ? (
-                                <ChefHat className="w-3 h-3" />
-                              ) : isCompleted ? (
-                                <CheckCircle2 className="w-3 h-3" />
-                              ) : (
-                                <Clock className="w-3 h-3" />
-                              )}
-                              {isReady
-                                ? 'Ready at Counter'
-                                : isPreparing
-                                ? 'Being Crafted'
-                                : isCompleted
-                                ? 'Collected'
-                                : 'Paid & Queued'}
-                            </span>
-                          </div>
-                          <p className="text-[11px] font-mono text-[#7D6657] mt-1">
-                            {ord.customer_name} {timeLabel ? `· ${timeLabel}` : ''}{' '}
-                            {ord.whatsapp_number ? `· ${formatDisplayPhone(ord.whatsapp_number)}` : ''}
-                          </p>
-                        </div>
-                        <span className="font-mono font-bold text-base text-[#2C1A11] font-tabular">
-                          ₹{Number(ord.total_amount || 0).toFixed(0)}
-                        </span>
-                      </div>
-
-                      <div className="text-xs text-[#56321F] space-y-1">
-                        {(ord.items || []).map((item: any, idx: number) => (
-                          <div key={idx} className="flex justify-between gap-2">
-                            <span className="truncate">
-                              <strong className="font-mono text-[#9E532E] mr-1">
-                                {item.qty}×
-                              </strong>
-                              {item.name}
-                            </span>
-                            <span className="font-mono text-[#7D6657] shrink-0 font-tabular">
-                              ₹{(Number(item.price || 0) * item.qty).toFixed(0)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="flex gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenOrderPass(ord)}
-                          className="flex-1 py-2.5 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-                        >
-                          <span>{isCompleted ? 'View Receipt' : 'View Live Pass'}</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleReorderItems(ord)}
-                          className="px-4 py-2.5 rounded-full bg-[#FAF3EC] hover:bg-[#EFE2D5] border border-[#E8D8C8] text-[#2C1A11] text-xs font-semibold flex items-center justify-center gap-1.5 transition"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5 text-[#9E532E]" />
-                          <span>Reorder</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
           </div>
         </div>
       )}

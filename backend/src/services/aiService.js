@@ -402,10 +402,403 @@ async function generateDailyDigestNarrative({ cafeName, metrics }) {
   }
 }
 
+const RecommendSchema = z.object({
+  reply: z.string().min(1),
+  recommendations: z
+    .array(
+      z.object({
+        item_id: z.number().int(),
+        reason: z.string().min(1),
+        suggested_custom: z
+          .object({
+            primary: z.string().optional(),
+            secondary: z.string().optional(),
+          })
+          .optional(),
+      })
+    )
+    .min(1)
+    .max(4),
+});
+
+const RECOMMEND_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    reply: { type: 'string' },
+    recommendations: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          item_id: { type: 'integer' },
+          reason: { type: 'string' },
+          suggested_custom: {
+            type: 'object',
+            properties: {
+              primary: { type: 'string' },
+              secondary: { type: 'string' },
+            },
+          },
+        },
+        required: ['item_id', 'reason'],
+      },
+    },
+  },
+  required: ['reply', 'recommendations'],
+};
+
+function inferCustomPref(query, item) {
+  const q = String(query || '').toLowerCase();
+  const text = `${item?.name || ''} ${item?.category || ''}`.toLowerCase();
+  const isBeverage = /\b(coffee|espresso|macchiato|cappuccino|latte|frappuccino|brew|chai|tea|chocolate)\b/.test(text);
+  const isLemonade = /\blemonade\b/.test(text);
+  const isSavory = /\b(panini|ciabatta|sandwich|toast)\b/.test(text);
+
+  let primary;
+  let secondary;
+
+  if (/\b(dairy[- ]?free|vegan|lactose|oat)\b/i.test(q) && isBeverage && !isLemonade) {
+    primary = 'Oat Milk';
+  } else if (/\balmond\b/i.test(q) && isBeverage && !isLemonade) {
+    primary = 'Almond Milk';
+  }
+  if (/\b(less sweet|no sugar|low sugar|unsweetened|sugar[- ]?free)\b/i.test(q)) {
+    secondary = isLemonade ? 'Less Sweet' : isBeverage ? 'Less Sugar' : undefined;
+  } else if (/\b(strong|extra shot|double|caffeine kick)\b/i.test(q) && isBeverage) {
+    secondary = isBeverage && !isLemonade ? 'Extra Espresso Shot' : undefined;
+  } else if (/\b(light ice|no ice|warm)\b/i.test(q)) {
+    if (isLemonade || /\b(iced|cold)\b/.test(text)) secondary = /\bno ice\b/i.test(q) ? 'No Ice' : 'Light Ice';
+  } else if (/\b(crisp|crispy|extra crisp|toasted)\b/i.test(q) && isSavory) {
+    primary = 'Extra Crisp';
+  }
+
+  if (!primary && !secondary) return undefined;
+  return { ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}) };
+}
+
+function buildFallbackMoodRecommendations(query, menuItems) {
+  const q = String(query || '').toLowerCase();
+  const active = (menuItems || []).filter((m) => m.active !== false);
+  const priceMatch = q.match(/(?:under|below|less than|<=?)\s*(?:rs\.?|₹)?\s*(\d+)/i);
+  const maxPrice = priceMatch ? Number(priceMatch[1]) : null;
+  const vegOnly = /\b(veg|vegetarian|eggless)\b/i.test(q);
+
+  const qWithoutNegSweet = q.replace(/\b(less|low|no|not|without)\s+(sweet|sugar)\b/gi, '');
+  const wantsWarm = /\b(warm|hot|sad|low|cozy|comfort|rain|tired|hug|soothing|chill|sick)\b/i.test(q);
+  const wantsCold = /\b(cold|iced|ice|refresh|summer|cool|frappe|chilled)\b/i.test(q);
+  const wantsSweet = /\b(sweet|chocolate|cake|dessert|brownie|treat|sugar|craving|mood)\b/i.test(qWithoutNegSweet);
+  const wantsSavory = /\b(hungry|meal|lunch|dinner|snack|savory|spicy|sandwich|panini|savoury|bread)\b/i.test(q);
+  const wantsCaffeine = /\b(coffee|espresso|caffeine|awake|focus|work|study|strong|boost)\b/i.test(q);
+  const wantsQuick = /\b(quick|fast|hurry|rush|minutes)\b/i.test(q);
+
+  let candidates = active.filter((item) => {
+    if (maxPrice !== null && Number(item.price) > maxPrice) return false;
+    if (vegOnly && !item.is_veg) return false;
+    return true;
+  });
+  if (candidates.length === 0) candidates = active;
+
+  const scored = candidates.map((item) => {
+    const text = `${item.name} ${item.category} ${item.description || ''}`.toLowerCase();
+    let score = 0;
+    const isIced = /\b(iced|cold|frappuccino|lemonade)\b/.test(text);
+    const isHotDrink = /\b(hot|latte|cappuccino|macchiato|mocha|chai|espresso|chocolate)\b/.test(text) && !isIced;
+    const isDessert = /\b(cake|brownie|cheesecake|dessert|truffle|chocolate|muffin)\b/.test(text);
+    const isSavory = /\b(panini|ciabatta|sandwich|toast|dosa|idli|savory)\b/.test(text);
+
+    if (wantsWarm) {
+      if (isHotDrink) score += 5;
+      if (/\b(hot chocolate|cappuccino|caramel macchiato|brownie|croissant|panini)\b/.test(text)) score += 3;
+      if (isIced) score -= 4;
+    }
+    if (wantsCold) {
+      if (isIced) score += 6;
+      if (isHotDrink) score -= 3;
+    }
+    if (wantsSweet) {
+      if (isDessert || /\b(caramel|chocolate|croissant|muffin)\b/.test(text)) score += 5;
+    }
+    if (wantsSavory) {
+      if (isSavory) score += 6;
+    }
+    if (wantsCaffeine) {
+      if (/\b(espresso|cold brew|latte|cappuccino|macchiato|frappuccino)\b/.test(text)) score += 5;
+    }
+    if (wantsQuick) {
+      score += Math.max(0, 6 - Number(item.prep_minutes || 4));
+    }
+
+    for (const token of q.split(/[^a-z0-9]+/).filter((t) => t.length >= 3)) {
+      if (text.includes(token)) score += 2;
+    }
+
+    return { item, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score || Number(a.item.price) - Number(b.item.price));
+  const picks = scored.slice(0, 3).map(({ item }) => {
+    let reason = `${item.category} pick · ready in ~${item.prep_minutes || 4} mins`;
+    if (wantsWarm) reason = `Warm, comforting ${item.category.toLowerCase()} favorite`;
+    else if (wantsCold) reason = `Chilled pick-me-up ready in ~${item.prep_minutes || 3} mins`;
+    else if (wantsSweet) reason = `Rich treat to lift your mood`;
+    else if (wantsSavory) reason = `Freshly toasted & satisfying counter bite`;
+    const suggested_custom = inferCustomPref(query, item);
+    return { item_id: item.id, reason, ...(suggested_custom ? { suggested_custom } : {}) };
+  });
+
+  let reply = 'Here are a few freshly crafted picks from our counter for you.';
+  if (wantsWarm && /\b(sad|low|tired|hug)\b/i.test(q)) {
+    reply = 'Sending warmth your way — these cozy comfort picks from the counter should help.';
+  } else if (wantsWarm) {
+    reply = 'Warm, comforting pours and fresh bakes coming right up.';
+  } else if (wantsCold) {
+    reply = 'Cool, refreshing picks to recharge your day.';
+  } else if (wantsSweet) {
+    reply = 'Something sweet and indulgent to brighten your mood.';
+  } else if (wantsSavory) {
+    reply = 'Warm, hearty bites straight off the counter press.';
+  }
+
+  return {
+    engine: 'smart-concierge',
+    reply,
+    recommendations: picks,
+  };
+}
+
+async function recommendMenuByMood({ query, menuItems, cartItemIds = [] }) {
+  const activeItems = (menuItems || []).filter((m) => m.active !== false);
+  if (activeItems.length === 0) {
+    return { engine: 'smart-concierge', reply: 'Menu is loading.', recommendations: [] };
+  }
+
+  const ai = await getGeminiClient();
+  if (!ai) {
+    return buildFallbackMoodRecommendations(query, activeItems);
+  }
+
+  const compactMenu = activeItems.map((m) => ({
+    id: m.id,
+    name: m.name,
+    category: m.category,
+    description: m.description || '',
+    price: Number(m.price),
+    prep_minutes: m.prep_minutes,
+    is_veg: Boolean(m.is_veg),
+  }));
+
+  const prompt = [
+    'You are Garix, the warm, concise AI Food & Coffee Concierge for Garix Brew & Bite.',
+    `Customer request: "${String(query || '').trim()}"`,
+    cartItemIds.length > 0 ? `Already in customer's bag (IDs): ${JSON.stringify(cartItemIds)}` : '',
+    'Pick 2 to 4 best-matching items STRICTLY from this active menu list (use exact item IDs, never invent items or prices):',
+    JSON.stringify(compactMenu),
+    'Write a warm, empathetic 1-sentence reply (under 18 words) and a crisp 6-12 word reason for each picked item.',
+    'If the user mentions dietary/brew tweaks (e.g. dairy-free/oat milk, less sweet/sugar, extra shot, light ice, extra crisp), set suggested_custom { primary, secondary } using standard cafe presets (Oat Milk, Almond Milk, Less Sugar, Extra Espresso Shot, Light Ice, Extra Crisp).',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: getModelName(),
+      input: prompt,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: RECOMMEND_JSON_SCHEMA,
+      },
+    });
+    const parsed = RecommendSchema.parse(JSON.parse(interaction.output_text));
+    const validIds = new Set(activeItems.map((m) => m.id));
+    const filtered = parsed.recommendations.filter((r) => validIds.has(r.item_id)).slice(0, 4);
+    if (filtered.length === 0) {
+      return buildFallbackMoodRecommendations(query, activeItems);
+    }
+    return {
+      engine: getModelName(),
+      reply: parsed.reply,
+      recommendations: filtered,
+    };
+  } catch (err) {
+    console.error('Gemini mood recommendation error, using fallback:', err.message);
+    return buildFallbackMoodRecommendations(query, activeItems);
+  }
+}
+
+const AutoWriteSchema = z.object({
+  description: z.string().min(1),
+  prep_minutes: z.number().int().min(1).max(45),
+  is_veg: z.boolean(),
+});
+
+const AUTO_WRITE_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    description: { type: 'string' },
+    prep_minutes: { type: 'integer' },
+    is_veg: { type: 'boolean' },
+  },
+  required: ['description', 'prep_minutes', 'is_veg'],
+};
+
+async function autoWriteMenuItem({ name, category = 'Signature', price }) {
+  const cleanName = String(name || '').trim();
+  const cleanCat = String(category || 'Signature').trim();
+  const lower = `${cleanName} ${cleanCat}`.toLowerCase();
+
+  const fallback = {
+    engine: 'smart-writer',
+    description: `Freshly crafted ${cleanName.toLowerCase()} prepared to order at our counter.`,
+    prep_minutes: /\b(cold|iced|lemonade|croissant|muffin|cake|brownie|cheesecake)\b/.test(lower)
+      ? 3
+      : /\b(panini|ciabatta|sandwich|dosa)\b/.test(lower)
+      ? 6
+      : 4,
+    is_veg: !/\b(chicken|egg|bacon|ham|turkey|tuna|fish|meat|mutton|pepperoni)\b/.test(lower),
+  };
+
+  if (/\b(espresso|latte|macchiato|cappuccino|mocha)\b/.test(lower)) {
+    fallback.description = `Velvety double-shot ${cleanName.toLowerCase()} balanced with steamed milk & warm aroma.`;
+  } else if (/\b(cold brew|frappuccino|iced)\b/.test(lower)) {
+    fallback.description = `Chilled slow-steeped ${cleanName.toLowerCase()} poured over crystal ice for a crisp finish.`;
+  } else if (/\b(croissant|pastry|muffin)\b/.test(lower)) {
+    fallback.description = `Flaky, golden-baked ${cleanName.toLowerCase()} served warm from our morning batch.`;
+  } else if (/\b(cake|brownie|cheesecake)\b/.test(lower)) {
+    fallback.description = `Rich, decadent ${cleanName.toLowerCase()} crafted for sweet counter indulgence.`;
+  } else if (/\b(panini|ciabatta|sandwich|toast)\b/.test(lower)) {
+    fallback.description = `Artisan pressed ${cleanName.toLowerCase()} layered with herbs, melted cheese & signature sauce.`;
+  }
+
+  const ai = await getGeminiClient();
+  if (!ai) return fallback;
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: getModelName(),
+      input: `Write an editorial, appetizing 1-sentence cafe menu description (10-16 words), realistic prep_minutes (2-10), and is_veg boolean for: "${cleanName}" in category "${cleanCat}"${price ? ` priced at ₹${price}` : ''}. Keep tone warm and modern like Starbucks Reserve / Nomad.`,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: AUTO_WRITE_JSON_SCHEMA,
+      },
+    });
+    const parsed = AutoWriteSchema.parse(JSON.parse(interaction.output_text));
+    return { engine: getModelName(), ...parsed };
+  } catch (err) {
+    console.error('Gemini auto-write error, using fallback:', err.message);
+    return fallback;
+  }
+}
+
+const ComboSchema = z.object({
+  combos: z
+    .array(
+      z.object({
+        combo_name: z.string().min(1),
+        anchor_item_id: z.number().int(),
+        slow_item_id: z.number().int(),
+        suggested_price: z.number().positive(),
+        pitch: z.string().min(1),
+      })
+    )
+    .min(1)
+    .max(3),
+});
+
+const COMBO_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    combos: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          combo_name: { type: 'string' },
+          anchor_item_id: { type: 'integer' },
+          slow_item_id: { type: 'integer' },
+          suggested_price: { type: 'number' },
+          pitch: { type: 'string' },
+        },
+        required: ['combo_name', 'anchor_item_id', 'slow_item_id', 'suggested_price', 'pitch'],
+      },
+    },
+  },
+  required: ['combos'],
+};
+
+async function generateSlowMoverCombos({ menuItems, salesCountById = {} }) {
+  const active = (menuItems || []).filter((m) => m.active !== false);
+  if (active.length < 2) return { engine: 'smart-heuristic', combos: [] };
+
+  const sortedBySales = [...active].sort(
+    (a, b) => (salesCountById[b.id] || 0) - (salesCountById[a.id] || 0)
+  );
+  const topAnchors = sortedBySales.slice(0, Math.min(4, active.length));
+  const slowMovers = [...sortedBySales].reverse().slice(0, Math.min(5, active.length));
+
+  const buildFallbackCombos = () => {
+    const combos = [];
+    for (let i = 0; i < Math.min(3, slowMovers.length); i++) {
+      const slow = slowMovers[i];
+      const anchor =
+        topAnchors.find((a) => a.id !== slow.id && a.category !== slow.category) ||
+        topAnchors.find((a) => a.id !== slow.id);
+      if (!anchor) continue;
+      const sum = Number(anchor.price) + Number(slow.price);
+      const bundlePrice = Math.max(99, Math.round((sum * 0.9) / 5) * 5);
+      combos.push({
+        combo_name: `${anchor.name.split(' ').slice(0, 2).join(' ')} + ${slow.name.split(' ').slice(0, 2).join(' ')} Pair`,
+        anchor_item_id: anchor.id,
+        slow_item_id: slow.id,
+        suggested_price: bundlePrice,
+        pitch: `Pair bestseller ${anchor.name} with slow-mover ${slow.name} to lift attachment.`,
+      });
+    }
+    return { engine: 'smart-heuristic', combos };
+  };
+
+  const ai = await getGeminiClient();
+  if (!ai) return buildFallbackCombos();
+
+  const compact = active.map((m) => ({
+    id: m.id,
+    name: m.name,
+    category: m.category,
+    price: Number(m.price),
+    units_sold_7d: salesCountById[m.id] || 0,
+  }));
+
+  try {
+    const interaction = await ai.interactions.create({
+      model: getModelName(),
+      input: `You are optimizing cafe profit margins. Given recent 7-day unit sales, propose 2-3 high-margin combos pairing a high-volume bestseller (anchor_item_id) with a low-selling item (slow_item_id) at ~10% bundle discount:\n${JSON.stringify(compact)}`,
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: COMBO_JSON_SCHEMA,
+      },
+    });
+    const parsed = ComboSchema.parse(JSON.parse(interaction.output_text));
+    const validIds = new Set(active.map((m) => m.id));
+    const filtered = parsed.combos.filter(
+      (c) => validIds.has(c.anchor_item_id) && validIds.has(c.slow_item_id) && c.anchor_item_id !== c.slow_item_id
+    );
+    if (filtered.length === 0) return buildFallbackCombos();
+    return { engine: getModelName(), combos: filtered };
+  } catch (err) {
+    console.error('Gemini combo suggester error, using fallback:', err.message);
+    return buildFallbackCombos();
+  }
+}
+
 module.exports = {
   getGeminiClient,
   getModelName,
   extractMenuFromMediaOrText,
   generateMenuUpsellPairings,
   generateDailyDigestNarrative,
+  recommendMenuByMood,
+  autoWriteMenuItem,
+  generateSlowMoverCombos,
 };

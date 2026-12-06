@@ -130,3 +130,49 @@ export function getFeaturedCategoryItems(items: MenuItem[], maxCount = 4): MenuI
     })
     .slice(0, maxCount);
 }
+
+export interface MoodChip {
+  label: string;
+  prompt: string;
+}
+
+/**
+ * Returns zero-latency mood chips adapted to the current Asia/Kolkata cafe hour.
+ */
+export function getTimeAwareMoodChips(): MoodChip[] {
+  let hour = new Date().getHours();
+  try {
+    const formatted = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour: 'numeric',
+      hour12: false,
+    }).format(new Date());
+    const parsed = Number(formatted);
+    if (Number.isFinite(parsed)) hour = parsed;
+  } catch {
+    // Use local hour fallback
+  }
+
+  if (hour >= 5 && hour < 12) {
+    return [
+      { label: 'Quick 3m caffeine', prompt: 'Quick coffee boost under 4 mins' },
+      { label: 'Warm pastry & brew', prompt: 'Warm morning croissant and comforting coffee' },
+      { label: 'Light morning bite', prompt: 'Light savory or bakery breakfast bite' },
+      { label: 'Oat milk coffee', prompt: 'Dairy-free oat milk coffee less sweet' },
+    ];
+  }
+  if (hour >= 12 && hour < 17) {
+    return [
+      { label: 'Iced caffeine kick', prompt: 'Strong iced coffee to recharge afternoon' },
+      { label: 'Savory lunch bite', prompt: 'Hungry for a warm grilled sandwich or panini' },
+      { label: 'Sweet afternoon lift', prompt: 'Something sweet and chocolatey to lift my mood' },
+      { label: 'Cool & refreshing', prompt: 'Cold refreshing citrus or cold brew drink' },
+    ];
+  }
+  return [
+    { label: 'Warm & comforting', prompt: 'My mood is to eat or drink something warm and comforting' },
+    { label: 'Sweet mood lift', prompt: 'Something sweet and chocolatey to brighten my evening' },
+    { label: 'Savory counter bite', prompt: 'Warm savory sandwich or freshly baked snack' },
+    { label: 'Cozy hot chocolate', prompt: 'Rich warm hot chocolate and dessert pairing' },
+  ];
+}

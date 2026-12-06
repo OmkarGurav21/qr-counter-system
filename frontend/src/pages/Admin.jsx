@@ -19,6 +19,10 @@ import {
   Loader2,
   ExternalLink,
   RefreshCw,
+  FileSpreadsheet,
+  Copy,
+  Wand2,
+  PackageCheck,
 } from 'lucide-react';
 import {
   getAllMenu,
@@ -29,8 +33,13 @@ import {
   getAiStatus,
   aiImportMenu,
   aiGenerateUpsells,
+  aiAutoWriteItem,
+  getAiComboSuggestions,
   getAiDailyDigest,
   sendAiDigestWhatsApp,
+  exportOrdersBilling,
+  getOrdersExportUrl,
+  updateOrderNotes,
   getSettings,
   updateSettings,
   getWhatsAppLogs,
@@ -77,6 +86,20 @@ function Admin() {
   const [saving, setSaving] = useState(false);
   const [upsellBanner, setUpsellBanner] = useState(null);
   const [generatingUpsells, setGeneratingUpsells] = useState(false);
+  const [autoWriting, setAutoWriting] = useState(false);
+  const [comboData, setComboData] = useState(null);
+  const [loadingCombos, setLoadingCombos] = useState(false);
+
+  // Billing & Inventory Export state
+  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const [exportFrom, setExportFrom] = useState(todayStr);
+  const [exportTo, setExportTo] = useState(todayStr);
+  const [ledgerOrders, setLedgerOrders] = useState([]);
+  const [inventorySummary, setInventorySummary] = useState([]);
+  const [loadingLedger, setLoadingLedger] = useState(false);
+  const [editingOrderNoteId, setEditingOrderNoteId] = useState(null);
+  const [orderNoteDraft, setOrderNoteDraft] = useState('');
+  const [copiedFeedUrl, setCopiedFeedUrl] = useState(false);
 
   // AI Photo-to-Menu Importer state
   const [importImagePreview, setImportImagePreview] = useState(null);
@@ -228,6 +251,97 @@ function Admin() {
     }
   };
 
+  const handleAutoWriteNewItem = async () => {
+    if (!newItem.name.trim()) return;
+    try {
+      setAutoWriting(true);
+      const res = await aiAutoWriteItem({
+        name: newItem.name,
+        category: newItem.category,
+        price: newItem.price,
+      });
+      setNewItem((prev) => ({
+        ...prev,
+        description: res.description || prev.description,
+        prep_minutes: String(res.prep_minutes || prev.prep_minutes || '4'),
+        is_veg: typeof res.is_veg === 'boolean' ? res.is_veg : prev.is_veg,
+      }));
+    } catch (err) {
+      console.error('Auto-write failed:', err);
+    } finally {
+      setAutoWriting(false);
+    }
+  };
+
+  const loadComboSuggestions = async () => {
+    try {
+      setLoadingCombos(true);
+      const res = await getAiComboSuggestions();
+      setComboData(res);
+    } catch (err) {
+      console.error('Combo load error:', err);
+    } finally {
+      setLoadingCombos(false);
+    }
+  };
+
+  const loadBillingLedger = async (fromDate = exportFrom, toDate = exportTo) => {
+    try {
+      setLoadingLedger(true);
+      const [ordRes, invRes] = await Promise.all([
+        exportOrdersBilling({ from: fromDate, to: toDate, type: 'orders', format: 'json' }),
+        exportOrdersBilling({ from: fromDate, to: toDate, type: 'inventory', format: 'json' }),
+      ]);
+      setLedgerOrders(ordRes.orders || []);
+      setInventorySummary(invRes.inventory || []);
+    } catch (err) {
+      console.error('Billing ledger load error:', err);
+    } finally {
+      setLoadingLedger(false);
+    }
+  };
+
+  const handleSaveAdminOrderNote = async (orderId) => {
+    try {
+      const updated = await updateOrderNotes(orderId, orderNoteDraft);
+      setLedgerOrders((prev) => prev.map((o) => (o.id === updated.id ? { ...o, notes: updated.notes } : o)));
+      setEditingOrderNoteId(null);
+      setOrderNoteDraft('');
+    } catch (err) {
+      console.error('Note update failed:', err);
+    }
+  };
+
+  const handleDownloadCatalogCsv = () => {
+    const esc = (v) => {
+      const s = String(v ?? '');
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const header = 'sku_code,menu_item_id,name,category,price,prep_minutes,is_veg,active,description';
+    const rows = items.map((m) =>
+      [
+        `GRX-${String(m.id).padStart(3, '0')}`,
+        m.id,
+        m.name,
+        m.category,
+        Number(m.price),
+        m.prep_minutes,
+        Boolean(m.is_veg),
+        Boolean(m.active),
+        m.description || '',
+      ]
+        .map(esc)
+        .join(',')
+    );
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `garix-menu-catalog-${todayStr}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   // AI Photo-to-Menu Importer handlers
   const handleImageUpload = (e) => {
     const file = e.target.files?.[0];
@@ -314,7 +428,13 @@ function Admin() {
     if (activeTab === 'digest' && !digestData) {
       loadDigest();
     }
-  }, [activeTab]);
+    if (activeTab === 'menu' && !comboData && !loadingCombos && items.length > 1) {
+      loadComboSuggestions();
+    }
+    if (activeTab === 'billing') {
+      loadBillingLedger();
+    }
+  }, [activeTab, items.length]);
 
   const handleSendDigest = async () => {
     try {
@@ -390,6 +510,7 @@ function Admin() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex gap-2 overflow-x-auto hide-scrollbar pb-3.5">
           {[
             { id: 'menu', label: 'Menu & AI Upsells', icon: UtensilsCrossed },
+            { id: 'billing', label: 'Billing & Inventory', icon: FileSpreadsheet },
             { id: 'importer', label: 'AI Photo-to-Menu', icon: Upload },
             { id: 'qr', label: 'Single Counter QR', icon: QrCode },
             { id: 'digest', label: 'AI Digest & WhatsApp', icon: BarChart3 },
@@ -446,12 +567,75 @@ function Admin() {
               </button>
             </div>
 
+            {/* Slow-Mover Combo Suggester */}
+            <div className="bg-white rounded-3xl p-5 border border-stone-200 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-orange-600 font-bold">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Slow-Mover Combo Suggester
+                  </div>
+                  <p className="text-xs text-stone-500 mt-0.5">
+                    Pairs high-volume bestsellers with slower-moving items to boost margin &amp; stock turnover.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadComboSuggestions}
+                  disabled={loadingCombos}
+                  className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingCombos ? 'animate-spin' : ''}`} />
+                  {loadingCombos ? 'Analyzing…' : 'Refresh Combos'}
+                </button>
+              </div>
+              {comboData?.combos?.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+                  {comboData.combos.map((c, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-2xl bg-[#FAF3EC] border border-[#E8D8C8] p-3.5 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display font-bold text-sm text-[#2C1A11]">
+                          {c.combo_name}
+                        </span>
+                        <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-full bg-[#9E532E] text-white">
+                          ₹{Number(c.suggested_price).toFixed(0)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#56321F]">
+                        {itemNameById.get(c.anchor_item_id) || `#${c.anchor_item_id}`} +{' '}
+                        {itemNameById.get(c.slow_item_id) || `#${c.slow_item_id}`}
+                      </p>
+                      <p className="text-[11px] text-[#7D6657] leading-snug">{c.pitch}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Add New Item Form */}
             <form
               onSubmit={handleAdd}
               className="bg-white rounded-3xl p-5 border border-stone-200 shadow-sm space-y-3"
             >
-              <h2 className="font-display font-bold text-base">Add Menu Item</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display font-bold text-base">Add Menu Item</h2>
+                <button
+                  type="button"
+                  onClick={handleAutoWriteNewItem}
+                  disabled={autoWriting || !newItem.name.trim()}
+                  className="px-3.5 py-1.5 rounded-full bg-[#FAF3EC] hover:bg-[#EFE2D5] border border-[#E8D8C8] text-[#9E532E] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 transition"
+                >
+                  {autoWriting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Wand2 className="w-3.5 h-3.5" />
+                  )}
+                  {autoWriting ? 'Writing…' : '1-Click AI Auto-Write'}
+                </button>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
                 <input
                   type="text"
@@ -517,6 +701,7 @@ function Admin() {
               <table className="w-full text-left border-collapse">
                 <thead className="bg-stone-50 border-b border-stone-200 text-[11px] font-mono uppercase tracking-wider text-stone-500">
                   <tr>
+                    <th className="px-4 py-3">SKU</th>
                     <th className="px-4 py-3">Item</th>
                     <th className="px-4 py-3">Category</th>
                     <th className="px-4 py-3">Price</th>
@@ -531,6 +716,9 @@ function Admin() {
                     <tr key={item.id} className={!item.active ? 'opacity-55' : ''}>
                       {editId === item.id ? (
                         <>
+                          <td className="px-4 py-3 font-mono text-xs text-stone-400">
+                            GRX-{String(item.id).padStart(3, '0')}
+                          </td>
                           <td className="px-4 py-3">
                             <input
                               type="text"
@@ -586,6 +774,9 @@ function Admin() {
                         </>
                       ) : (
                         <>
+                          <td className="px-4 py-3 font-mono text-xs text-stone-500 whitespace-nowrap">
+                            GRX-{String(item.id).padStart(3, '0')}
+                          </td>
                           <td className="px-4 py-3">
                             <p className="font-semibold text-stone-900">{item.name}</p>
                             {item.description && (
@@ -656,7 +847,226 @@ function Admin() {
           </div>
         )}
 
-        {/* TAB 2: AI PHOTO-TO-MENU IMPORTER */}
+        {/* TAB 2: BILLING & INVENTORY SOFTWARE INTEROP */}
+        {activeTab === 'billing' && (
+          <div className="space-y-6">
+            <div className="bg-white rounded-3xl p-5 border border-stone-200 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#9E532E] font-bold">
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    Billing, Tally, Vyapar &amp; Inventory Export
+                  </div>
+                  <h2 className="font-display font-bold text-xl mt-0.5">
+                    POS &amp; Stock Sync Center
+                  </h2>
+                  <p className="text-xs text-stone-500">
+                    Export standardized line-item sales CSVs, SKU inventory deductions, or connect external billing tools via JSON feed.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="date"
+                    value={exportFrom}
+                    onChange={(e) => setExportFrom(e.target.value)}
+                    className="px-3 py-2 rounded-xl border border-stone-200 text-xs font-mono"
+                    aria-label="Export from date"
+                  />
+                  <span className="text-xs text-stone-400">to</span>
+                  <input
+                    type="date"
+                    value={exportTo}
+                    onChange={(e) => setExportTo(e.target.value)}
+                    className="px-3 py-2 rounded-xl border border-stone-200 text-xs font-mono"
+                    aria-label="Export to date"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => loadBillingLedger(exportFrom, exportTo)}
+                    disabled={loadingLedger}
+                    className="px-4 py-2 rounded-xl bg-[#2C1A11] text-white text-xs font-semibold flex items-center gap-1.5"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingLedger ? 'animate-spin' : ''}`} />
+                    Load Range
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+                <a
+                  href={getOrdersExportUrl({ from: exportFrom, to: exportTo, type: 'orders', format: 'csv' })}
+                  className="rounded-2xl bg-[#FAF3EC] hover:bg-[#EFE2D5] border border-[#E8D8C8] p-3.5 flex items-center justify-between gap-2 transition"
+                >
+                  <div>
+                    <p className="font-display font-bold text-sm text-[#2C1A11]">Orders &amp; Bills CSV</p>
+                    <p className="text-[11px] text-[#7D6657]">Tally / Zoho / Vyapar ready</p>
+                  </div>
+                  <Download className="w-4 h-4 text-[#9E532E] shrink-0" />
+                </a>
+
+                <a
+                  href={getOrdersExportUrl({ from: exportFrom, to: exportTo, type: 'inventory', format: 'csv' })}
+                  className="rounded-2xl bg-[#FAF3EC] hover:bg-[#EFE2D5] border border-[#E8D8C8] p-3.5 flex items-center justify-between gap-2 transition"
+                >
+                  <div>
+                    <p className="font-display font-bold text-sm text-[#2C1A11]">Inventory / SKU CSV</p>
+                    <p className="text-[11px] text-[#7D6657]">Units sold per GRX SKU</p>
+                  </div>
+                  <PackageCheck className="w-4 h-4 text-[#9E532E] shrink-0" />
+                </a>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadCatalogCsv}
+                  className="rounded-2xl bg-[#FAF3EC] hover:bg-[#EFE2D5] border border-[#E8D8C8] p-3.5 flex items-center justify-between gap-2 text-left transition"
+                >
+                  <div>
+                    <p className="font-display font-bold text-sm text-[#2C1A11]">Menu Catalog CSV</p>
+                    <p className="text-[11px] text-[#7D6657]">Sync SKUs &amp; prices to POS</p>
+                  </div>
+                  <Download className="w-4 h-4 text-[#9E532E] shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const url = `${window.location.origin}${getOrdersExportUrl({ from: exportFrom, to: exportTo, type: 'orders', format: 'json' }).replace(/^https?:\/\/[^/]+/, '')}`;
+                    await navigator.clipboard.writeText(url).catch(() => {});
+                    setCopiedFeedUrl(true);
+                    setTimeout(() => setCopiedFeedUrl(false), 1800);
+                  }}
+                  className="rounded-2xl bg-[#2C1A11] hover:bg-[#3A2217] text-white p-3.5 flex items-center justify-between gap-2 text-left transition"
+                >
+                  <div>
+                    <p className="font-display font-bold text-sm">
+                      {copiedFeedUrl ? '✓ JSON URL Copied' : 'Copy POS JSON API'}
+                    </p>
+                    <p className="text-[11px] text-[#EED7C5]">Live ERP / n8n / webhook pull</p>
+                  </div>
+                  <Copy className="w-4 h-4 text-[#EED7C5] shrink-0" />
+                </button>
+              </div>
+            </div>
+
+            {/* SKU Stock Consumption Summary + Order Ledger */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div className="bg-white rounded-3xl border border-stone-200 overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-stone-100">
+                  <h3 className="font-display font-bold text-base">SKU Sales / Stock Out</h3>
+                  <p className="text-[11px] text-stone-400">Deduct directly in your inventory software</p>
+                </div>
+                <div className="max-h-96 overflow-y-auto divide-y divide-stone-100">
+                  {inventorySummary.map((row) => (
+                    <div key={row.sku_code} className="px-5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-stone-900 truncate">{row.item_name}</p>
+                        <p className="font-mono text-[10px] text-stone-400">
+                          {row.sku_code} · ₹{row.unit_price}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="font-mono font-bold text-sm text-[#9E532E]">
+                          {row.units_sold} sold
+                        </span>
+                        <p className="font-mono text-[10px] text-stone-500">
+                          ₹{Number(row.gross_sales).toFixed(0)}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="lg:col-span-2 bg-white rounded-3xl border border-stone-200 overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-stone-100 flex items-center justify-between">
+                  <div>
+                    <h3 className="font-display font-bold text-base">
+                      Paid Order &amp; Staff Notes Ledger ({ledgerOrders.length})
+                    </h3>
+                    <p className="text-[11px] text-stone-400">
+                      Edit billing or prep remarks per bill before exporting
+                    </p>
+                  </div>
+                </div>
+                <div className="max-h-96 overflow-y-auto divide-y divide-stone-100">
+                  {ledgerOrders.length === 0 ? (
+                    <p className="text-center text-sm text-stone-400 py-10">
+                      No paid orders in this date range yet.
+                    </p>
+                  ) : (
+                    ledgerOrders.map((ord) => (
+                      <div key={ord.id} className="p-4 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="font-mono font-bold text-sm text-[#2C1A11]">
+                              #{ord.token_no || ord.id}
+                            </span>
+                            <span className="font-semibold text-stone-800">{ord.customer_name}</span>
+                            <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 uppercase">
+                              {ord.status}
+                            </span>
+                          </div>
+                          <span className="font-mono font-bold text-sm text-[#9E532E]">
+                            ₹{Number(ord.total_amount).toFixed(0)}
+                          </span>
+                        </div>
+
+                        <p className="text-xs text-stone-600">
+                          {(ord.items || []).map((i) => `${i.qty}× ${i.item_name}`).join(', ')}
+                        </p>
+
+                        {editingOrderNoteId === ord.id ? (
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={orderNoteDraft}
+                              onChange={(e) => setOrderNoteDraft(e.target.value)}
+                              placeholder="Add billing / GST / kitchen remark…"
+                              className="flex-1 px-3 py-1.5 rounded-xl border border-stone-200 text-xs"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleSaveAdminOrderNote(ord.id)}
+                              className="px-3 py-1.5 rounded-xl bg-[#2C1A11] text-white text-xs font-semibold"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingOrderNoteId(null)}
+                              className="px-2.5 py-1.5 rounded-xl bg-stone-100 text-xs"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500">
+                            <span className="truncate">
+                              <strong>Note:</strong> {ord.notes || '—'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingOrderNoteId(ord.id);
+                                setOrderNoteDraft(ord.notes || '');
+                              }}
+                              className="text-[#9E532E] hover:underline font-medium shrink-0"
+                            >
+                              Edit Note
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: AI PHOTO-TO-MENU IMPORTER */}
         {activeTab === 'importer' && (
           <div className="space-y-6">
             <div className="bg-white rounded-3xl p-6 border border-stone-200 shadow-sm space-y-5">

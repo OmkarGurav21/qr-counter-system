@@ -6,6 +6,9 @@ const {
   extractMenuFromMediaOrText,
   generateMenuUpsellPairings,
   generateDailyDigestNarrative,
+  recommendMenuByMood,
+  autoWriteMenuItem,
+  generateSlowMoverCombos,
 } = require('../services/aiService');
 const { computeDailyMetrics, getRecentCoOccurrencePairs } = require('../services/analyticsService');
 const { getCafeDateString } = require('../services/etaService');
@@ -140,6 +143,69 @@ router.post('/daily-digest/send-whatsapp', async (req, res) => {
   } catch (err) {
     console.error('Failed to send owner digest to WhatsApp:', err);
     res.status(500).json({ error: 'Failed to send digest to WhatsApp' });
+  }
+});
+
+// POST /api/ai/recommend - Mood, craving & natural-language menu concierge
+router.post('/recommend', async (req, res) => {
+  const query = String(req.body?.query || '').trim();
+  const cartItemIds = Array.isArray(req.body?.cartItemIds) ? req.body.cartItemIds : [];
+
+  if (!query) {
+    return res.status(400).json({ error: 'Tell us what you are in the mood for.' });
+  }
+
+  try {
+    const { rows: menuItems } = await db.query(
+      'SELECT id, name, category, description, price, prep_minutes, is_veg, active FROM menu_items WHERE active = true ORDER BY id ASC'
+    );
+    const result = await recommendMenuByMood({ query, menuItems, cartItemIds });
+    res.json(result);
+  } catch (err) {
+    console.error('AI recommend failed:', err);
+    res.status(500).json({ error: 'Could not get suggestions right now.' });
+  }
+});
+
+// POST /api/ai/auto-write-item - Generate 1-line description, prep time & dietary tag
+router.post('/auto-write-item', async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const category = String(req.body?.category || 'Signature').trim();
+  const price = req.body?.price;
+  if (!name) {
+    return res.status(400).json({ error: 'Enter an item name first.' });
+  }
+  try {
+    const result = await autoWriteMenuItem({ name, category, price });
+    res.json(result);
+  } catch (err) {
+    console.error('AI auto-write failed:', err);
+    res.status(500).json({ error: 'Auto-write failed.' });
+  }
+});
+
+// GET /api/ai/combo-suggestions - Pair slow-moving items with top sellers
+router.get('/combo-suggestions', async (req, res) => {
+  try {
+    const [{ rows: menuItems }, { rows: salesRows }] = await Promise.all([
+      db.query('SELECT id, name, category, price, active FROM menu_items WHERE active = true ORDER BY id ASC'),
+      db.query(
+        `SELECT oi.menu_item_id, COALESCE(SUM(oi.qty), 0) AS units_sold
+         FROM order_items oi
+         JOIN orders o ON o.id = oi.order_id
+         WHERE o.payment_status = 'paid'
+         GROUP BY oi.menu_item_id`
+      ),
+    ]);
+    const salesCountById = {};
+    for (const r of salesRows) {
+      if (r.menu_item_id) salesCountById[r.menu_item_id] = Number(r.units_sold || 0);
+    }
+    const result = await generateSlowMoverCombos({ menuItems, salesCountById });
+    res.json({ ...result, salesCountById });
+  } catch (err) {
+    console.error('Combo suggestions failed:', err);
+    res.status(500).json({ error: 'Failed to generate combo suggestions' });
   }
 });
 

@@ -6,8 +6,7 @@ import { useMenuStore } from '../context/MenuStoreContext';
 import { MenuLoadingState } from '../components/MenuLoadingState';
 import { WelcomeHero } from '../components/WelcomeHero/WelcomeHero';
 import { CategoryContainer } from '../components/CategorySection/CategoryContainer';
-import { CategoryNavigation } from '../components/CategoryNavigation/CategoryNavigation';
-import { GlobalSearchModal } from '../components/Search/GlobalSearchModal';
+import { BottomDockNav } from '../components/BottomDock/BottomDockNav';
 import { FloatingCartBar } from '../components/Cart/FloatingCartBar';
 import { FloatingBean3D, CounterSealStamp } from '../components/CafeArtwork';
 import type { MenuItem } from '../types/menu';
@@ -23,17 +22,11 @@ export default function MenuPage() {
     fetchMenu,
     cart,
     itemCustomizations,
-    totalItems,
     addItem,
     removeItem,
     openItemDetailSheet,
-    searchOpen,
-    setSearchOpen,
-    setOrdersDrawerOpen,
-    recentOrders,
-    activeOrders,
+    openAiWithQuery,
     primaryActiveOrder,
-    syncSavedOrders,
     handleOpenOrderPass,
     completedOrder,
   } = useMenuStore();
@@ -113,16 +106,11 @@ export default function MenuPage() {
       <WelcomeHero
         cafeName={cafe.cafe_name}
         estimatedMinutes={eta.estimatedMinutes}
-        activeOrdersCount={activeOrders.length}
-        totalOrdersCount={recentOrders.length}
         primaryActiveOrder={primaryActiveOrder}
         reduceMotion={reduceMotion}
         scrollY={scrollY}
-        onOpenOrders={() => {
-          setOrdersDrawerOpen(true);
-          syncSavedOrders();
-        }}
         onOpenOrderPass={handleOpenOrderPass}
+        onAskAiWithQuery={openAiWithQuery}
         onExploreClick={() =>
           menuContainerRef.current?.scrollIntoView({
             behavior: reduceMotion ? 'auto' : 'smooth',
@@ -160,27 +148,14 @@ export default function MenuPage() {
         </footer>
       </main>
 
-      {/* EXPANDABLE FLOATING CATEGORY & PRODUCT NAVIGATION + GLOBAL SEARCH */}
-      <CategoryNavigation
-        categories={categoryGroups}
+      {/* STICKY 3-BUTTON EXPANDING BOTTOM NAVBAR + PANELS */}
+      <BottomDockNav
         activeCategoryId={activeCategoryId}
-        hasCartItems={totalItems > 0}
         reduceMotion={reduceMotion}
-        onSelectCategory={(cat) => setActiveManually(cat.id)}
         onSelectProduct={handleJumpToProduct}
-        onOpenSearch={() => setSearchOpen(true)}
       />
 
-      <GlobalSearchModal
-        isOpen={searchOpen}
-        items={menuItems}
-        cart={cart}
-        onClose={() => setSearchOpen(false)}
-        onSelectProduct={handleJumpToProduct}
-        onQuickAdd={addItem}
-      />
-
-      {/* FLOATING ESPRESSO CART BAR */}
+      {/* FLOATING ESPRESSO CART BAR (Docks above bottom navbar when bag > 0) */}
       <FloatingCartBar />
     </div>
   );

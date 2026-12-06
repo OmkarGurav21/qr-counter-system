@@ -8,10 +8,15 @@ import {
   Clock,
   MessageCircle,
   Flame,
+  Copy,
+  Check,
+  StickyNote,
+  Printer,
 } from 'lucide-react';
 import {
   getKitchenOrders,
   updateOrderStatus,
+  updateOrderNotes,
 } from '../services/api';
 import { subscribeRoom } from '../services/realtime';
 import {
@@ -27,6 +32,52 @@ function getMinutesAgo(timestamp) {
   return diff;
 }
 
+const SHORTHAND_PRESETS = ['RUSH', 'HOLD 2M', 'EXTRA HOT', 'LESS ICE', 'TAKEAWAY', 'EXTRA NAPKIN'];
+
+/**
+ * Condenses raw customization/notes ("Caffe Latte: Oat Milk, Less Sugar · Extra hot")
+ * into crisp, high-contrast barista shorthand modifier tags.
+ */
+function parseKitchenNoteTags(rawNotes = '') {
+  const text = String(rawNotes || '').trim();
+  if (!text) return [];
+  const tags = [];
+  const seen = new Set();
+
+  const segments = text.split(/[|·\n]+/).map((s) => s.trim()).filter(Boolean);
+  for (const seg of segments) {
+    const colonIdx = seg.indexOf(':');
+    const body = colonIdx > 0 ? seg.slice(colonIdx + 1) : seg;
+    const itemPrefix = colonIdx > 0 ? seg.slice(0, colonIdx).trim().split(' ').slice(0, 2).join(' ') : '';
+    const parts = body.split(/[,;]+/).map((p) => p.trim()).filter(Boolean);
+    for (const part of parts) {
+      const upper = part.toUpperCase();
+      if (upper === 'STANDARD' || upper === 'REGULAR' || upper === 'CLASSIC BLEND' || upper === 'REGULAR ROAST') {
+        continue;
+      }
+      const label = itemPrefix && parts.length <= 2 ? `${itemPrefix.toUpperCase()}: ${upper}` : upper;
+      if (!seen.has(label)) {
+        seen.add(label);
+        tags.push(label);
+      }
+    }
+  }
+  return tags.slice(0, 8);
+}
+
+function buildKotCopyText(order) {
+  const lines = [
+    `KOT TOKEN #${order.token_no || order.id} | ${order.customer_name}`,
+    `Time: ${new Date(order.paid_at || order.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} | Total: Rs.${Number(order.total_amount).toFixed(0)}`,
+    '---',
+    ...(order.items || []).map((i) => `${i.qty}x ${i.name} (GRX-${String(i.menu_item_id || i.id).padStart(3, '0')})`),
+  ];
+  if (order.notes) {
+    lines.push('---', `NOTE: ${order.notes}`);
+  }
+  return lines.join('\n');
+}
+
 function Kitchen() {
   const [orders, setOrders] = useState([]);
   const [connected, setConnected] = useState(false);
@@ -34,6 +85,10 @@ function Kitchen() {
   const [audioState, setAudioState] = useState('suspended');
   const [filter, setFilter] = useState('all');
   const [busyId, setBusyId] = useState(null);
+  const [editingNoteId, setEditingNoteId] = useState(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [savingNoteId, setSavingNoteId] = useState(null);
+  const [copiedKotId, setCopiedKotId] = useState(null);
   const [, setTick] = useState(0);
   const soundRef = useRef(soundEnabled);
   const knownStatusRef = useRef(new Map());
@@ -190,6 +245,49 @@ function Kitchen() {
     return orders;
   }, [orders, filter]);
 
+  const prepTally = useMemo(() => {
+    const map = new Map();
+    for (const o of orders) {
+      if (o.status !== 'queued' && o.status !== 'preparing') continue;
+      for (const item of o.items || []) {
+        map.set(item.name, (map.get(item.name) || 0) + Number(item.qty || 1));
+      }
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
+  }, [orders]);
+
+  const handleSaveKitchenNote = async (orderId, nextNote) => {
+    try {
+      setSavingNoteId(orderId);
+      const updated = await updateOrderNotes(orderId, nextNote);
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      setEditingNoteId(null);
+      setNoteDraft('');
+    } catch (err) {
+      console.error('Failed to save kitchen note:', err);
+    } finally {
+      setSavingNoteId(null);
+    }
+  };
+
+  const handleAppendNoteTag = async (order, tag) => {
+    const current = String(order.notes || '').trim();
+    const parts = current ? current.split(' · ').map((s) => s.trim()).filter(Boolean) : [];
+    if (parts.some((p) => p.toUpperCase() === tag)) return;
+    const next = [...parts, tag].join(' · ');
+    await handleSaveKitchenNote(order.id, next);
+  };
+
+  const handleCopyKot = async (order) => {
+    try {
+      await navigator.clipboard.writeText(buildKotCopyText(order));
+      setCopiedKotId(order.id);
+      setTimeout(() => setCopiedKotId(null), 1800);
+    } catch {
+      // Clipboard blocked fallback
+    }
+  };
+
   const formatTime = (ts) =>
     new Date(ts).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 
@@ -243,6 +341,14 @@ function Kitchen() {
           )}
 
           <button
+            onClick={() => window.print()}
+            className="no-print flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold border bg-white/5 hover:bg-white/10 border-white/10 text-stone-200 transition"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            Print KOTs
+          </button>
+
+          <button
             onClick={async () => {
               const next = !soundEnabled;
               setSoundEnabled(next);
@@ -263,6 +369,24 @@ function Kitchen() {
           </button>
         </div>
       </header>
+
+      {/* Active Batch Prep Tally Strip */}
+      {prepTally.length > 0 && (
+        <div className="max-w-7xl mx-auto mt-4 bg-[#171920] border border-[#F7DEC4]/25 rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-2">
+          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#F7DEC4] font-bold mr-1">
+            Batch Prep Now:
+          </span>
+          {prepTally.map(([itemName, qty]) => (
+            <span
+              key={itemName}
+              className="inline-flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-full px-2.5 py-1 text-xs text-stone-100"
+            >
+              <strong className="font-mono text-[#F7DEC4]">{qty}×</strong>
+              <span>{itemName}</span>
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* Queue Stats + Tabs */}
       <div className="max-w-7xl mx-auto mt-5 flex flex-wrap items-center justify-between gap-3">
@@ -377,19 +501,117 @@ function Kitchen() {
                           key={idx}
                           className="flex items-center justify-between text-base sm:text-lg font-medium"
                         >
-                          <span className="text-stone-100">{item.name}</span>
-                          <span className="font-mono font-bold text-[#F7DEC4] bg-[#F7DEC4]/10 border border-[#F7DEC4]/20 px-2.5 py-0.5 rounded-full text-sm font-tabular">
+                          <div className="min-w-0 pr-2">
+                            <span className="text-stone-100">{item.name}</span>
+                            <span className="ml-2 font-mono text-[10px] text-stone-500">
+                              GRX-{String(item.menu_item_id || item.id).padStart(3, '0')}
+                            </span>
+                          </div>
+                          <span className="font-mono font-bold text-[#F7DEC4] bg-[#F7DEC4]/10 border border-[#F7DEC4]/20 px-2.5 py-0.5 rounded-full text-sm font-tabular shrink-0">
                             ×{item.qty}
                           </span>
                         </div>
                       ))}
                     </div>
 
-                    {order.notes && (
-                      <div className="mb-4 bg-[#F7DEC4]/10 border border-[#F7DEC4]/25 rounded-2xl px-3.5 py-2 text-xs text-[#F7DEC4]">
-                        <strong className="font-semibold">Prep Note:</strong> {order.notes}
-                      </div>
-                    )}
+                    {/* Barista Shorthand Tags + Staff Note Editor + Copy KOT */}
+                    {(() => {
+                      const tags = parseKitchenNoteTags(order.notes);
+                      const isEditing = editingNoteId === order.id;
+                      return (
+                        <div className="mb-4 space-y-2">
+                          {tags.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {tags.map((tag) => (
+                                <span
+                                  key={tag}
+                                  className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-bold tracking-wider ${
+                                    tag.includes('RUSH')
+                                      ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
+                                      : 'bg-[#F7DEC4]/18 text-[#F7DEC4] border border-[#F7DEC4]/30'
+                                  }`}
+                                >
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          {order.notes && (
+                            <div className="bg-[#F7DEC4]/10 border border-[#F7DEC4]/25 rounded-2xl px-3.5 py-2 text-xs text-[#F7DEC4]">
+                              <strong className="font-semibold">Prep Note:</strong> {order.notes}
+                            </div>
+                          )}
+
+                          <div className="no-print flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isEditing) {
+                                  setEditingNoteId(null);
+                                  setNoteDraft('');
+                                } else {
+                                  setEditingNoteId(order.id);
+                                  setNoteDraft(order.notes || '');
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-stone-300 transition"
+                            >
+                              <StickyNote className="w-3 h-3 text-[#F7DEC4]" />
+                              {order.notes ? 'Edit Note' : '+ Staff Note'}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleCopyKot(order)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-stone-300 transition"
+                            >
+                              {copiedKotId === order.id ? (
+                                <Check className="w-3 h-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3 text-stone-400" />
+                              )}
+                              {copiedKotId === order.id ? 'KOT Copied' : 'Copy KOT'}
+                            </button>
+                          </div>
+
+                          {isEditing && (
+                            <div className="no-print bg-[#0E1014] border border-white/15 rounded-2xl p-2.5 space-y-2">
+                              <div className="flex flex-wrap gap-1">
+                                {SHORTHAND_PRESETS.map((preset) => (
+                                  <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() => handleAppendNoteTag(order, preset)}
+                                    disabled={savingNoteId === order.id}
+                                    className="px-2 py-0.5 rounded-full bg-white/10 hover:bg-[#F7DEC4]/20 text-[10px] font-mono text-[#F7DEC4]"
+                                  >
+                                    + {preset}
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  value={noteDraft}
+                                  onChange={(e) => setNoteDraft(e.target.value)}
+                                  placeholder="Type kitchen / POS note…"
+                                  className="flex-1 bg-[#171920] border border-white/15 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#F7DEC4]"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={savingNoteId === order.id}
+                                  onClick={() => handleSaveKitchenNote(order.id, noteDraft)}
+                                  className="px-3 py-1.5 rounded-xl bg-[#F7DEC4] text-[#17171A] text-xs font-bold"
+                                >
+                                  {savingNoteId === order.id ? '…' : 'Save'}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Action Buttons */}

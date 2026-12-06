@@ -6,6 +6,7 @@ import {
   Croissant,
   CakeSlice,
   LayoutGrid,
+  Sparkles,
 } from 'lucide-react';
 
 /**
@@ -347,6 +348,25 @@ export function CatCoffeeLogo({ className = 'w-10 h-10', strokeWidth = 3.6 }) {
         strokeWidth={Math.max(2, strokeWidth * 0.72)}
       />
     </svg>
+  );
+}
+
+/**
+ * Branded Garix AI icon: cat-drinking-coffee emblem with a crisp copper sparkle accent.
+ */
+export function GarixAiMark({
+  className = 'w-6 h-6',
+  sparkleClassName = 'w-2.5 h-2.5',
+  strokeWidth = 4,
+}) {
+  return (
+    <span className={`relative inline-flex items-center justify-center shrink-0 ${className}`}>
+      <CatCoffeeLogo className="w-full h-full" strokeWidth={strokeWidth} />
+      <Sparkles
+        className={`absolute -top-0.5 -right-1 text-[#9E532E] fill-[#9E532E] ${sparkleClassName}`}
+        aria-hidden="true"
+      />
+    </span>
   );
 }
 

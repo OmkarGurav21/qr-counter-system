@@ -440,6 +440,200 @@ router.put('/:id/status', async (req, res) => {
   }
 });
 
+function csvCell(val) {
+  const s = String(val ?? '');
+  if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+// GET /api/orders/export - POS / Tally / Vyapar / Inventory compatible export (CSV or JSON)
+router.get('/export', async (req, res) => {
+  const format = String(req.query.format || 'json').toLowerCase();
+  const type = String(req.query.type || 'orders').toLowerCase();
+  const today = getCafeDateString();
+  const from = String(req.query.from || today);
+  const to = String(req.query.to || today);
+
+  try {
+    const { rows: orders } = await db.query(
+      `SELECT id, token_no, order_date, customer_name, whatsapp_number, notes,
+              total_amount, payment_status, payment_provider, payment_id, status,
+              paid_at, ready_at, completed_at, created_at
+       FROM orders
+       WHERE payment_status = 'paid' AND order_date >= $1 AND order_date <= $2
+       ORDER BY id DESC`,
+      [from, to]
+    );
+
+    const orderIds = orders.map((o) => o.id);
+    let lineItems = [];
+    if (orderIds.length > 0) {
+      const placeholders = orderIds.map((_, idx) => `$${idx + 1}`).join(',');
+      const { rows } = await db.query(
+        `SELECT oi.order_id, oi.menu_item_id, oi.item_name, oi.unit_price, oi.qty,
+                COALESCE(m.category, 'Counter') AS category
+         FROM order_items oi
+         LEFT JOIN menu_items m ON m.id = oi.menu_item_id
+         WHERE oi.order_id IN (${placeholders})
+         ORDER BY oi.order_id DESC, oi.id ASC`,
+        orderIds
+      );
+      lineItems = rows;
+    }
+
+    if (type === 'inventory') {
+      const { rows: allMenu } = await db.query(
+        'SELECT id, name, category, price, active FROM menu_items ORDER BY id ASC'
+      );
+      const soldMap = new Map();
+      for (const li of lineItems) {
+        const key = li.menu_item_id || li.item_name;
+        const prev = soldMap.get(key) || { units_sold: 0, gross_sales: 0 };
+        soldMap.set(key, {
+          units_sold: prev.units_sold + Number(li.qty || 0),
+          gross_sales: prev.gross_sales + Number(li.unit_price || 0) * Number(li.qty || 0),
+        });
+      }
+      const inventoryRows = allMenu.map((m) => {
+        const agg = soldMap.get(m.id) || { units_sold: 0, gross_sales: 0 };
+        return {
+          sku_code: `GRX-${String(m.id).padStart(3, '0')}`,
+          menu_item_id: m.id,
+          item_name: m.name,
+          category: m.category,
+          unit_price: Number(m.price),
+          units_sold: agg.units_sold,
+          gross_sales: Number(agg.gross_sales.toFixed(2)),
+          active: Boolean(m.active),
+        };
+      });
+
+      if (format === 'csv') {
+        const header = 'sku_code,menu_item_id,item_name,category,unit_price,units_sold,gross_sales,active';
+        const lines = inventoryRows.map((r) =>
+          [r.sku_code, r.menu_item_id, r.item_name, r.category, r.unit_price, r.units_sold, r.gross_sales, r.active]
+            .map(csvCell)
+            .join(',')
+        );
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="garix-inventory-${from}-to-${to}.csv"`);
+        return res.send([header, ...lines].join('\n'));
+      }
+      return res.json({ from, to, count: inventoryRows.length, inventory: inventoryRows });
+    }
+
+    const itemsByOrder = new Map();
+    for (const li of lineItems) {
+      const list = itemsByOrder.get(li.order_id) || [];
+      list.push({
+        sku_code: li.menu_item_id ? `GRX-${String(li.menu_item_id).padStart(3, '0')}` : '',
+        menu_item_id: li.menu_item_id,
+        item_name: li.item_name,
+        category: li.category,
+        qty: Number(li.qty),
+        unit_price: Number(li.unit_price),
+        line_total: Number((Number(li.unit_price) * Number(li.qty)).toFixed(2)),
+      });
+      itemsByOrder.set(li.order_id, list);
+    }
+
+    const enriched = orders.map((o) => ({
+      ...o,
+      total_amount: Number(o.total_amount),
+      items: itemsByOrder.get(o.id) || [],
+    }));
+
+    if (format === 'csv') {
+      const header =
+        'order_id,token_no,order_date,paid_at,customer_name,whatsapp_number,sku_code,item_name,category,qty,unit_price,line_total,order_total,payment_provider,payment_id,status,kitchen_notes';
+      const lines = [];
+      for (const ord of enriched) {
+        if (ord.items.length === 0) {
+          lines.push(
+            [
+              ord.id,
+              ord.token_no || ord.id,
+              ord.order_date,
+              ord.paid_at || ord.created_at,
+              ord.customer_name,
+              ord.whatsapp_number,
+              '',
+              '',
+              '',
+              0,
+              0,
+              0,
+              ord.total_amount,
+              ord.payment_provider || '',
+              ord.payment_id || '',
+              ord.status,
+              ord.notes || '',
+            ]
+              .map(csvCell)
+              .join(',')
+          );
+        } else {
+          for (const li of ord.items) {
+            lines.push(
+              [
+                ord.id,
+                ord.token_no || ord.id,
+                ord.order_date,
+                ord.paid_at || ord.created_at,
+                ord.customer_name,
+                ord.whatsapp_number,
+                li.sku_code,
+                li.item_name,
+                li.category,
+                li.qty,
+                li.unit_price,
+                li.line_total,
+                ord.total_amount,
+                ord.payment_provider || '',
+                ord.payment_id || '',
+                ord.status,
+                ord.notes || '',
+              ]
+                .map(csvCell)
+                .join(',')
+            );
+          }
+        }
+      }
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="garix-orders-${from}-to-${to}.csv"`);
+      return res.send([header, ...lines].join('\n'));
+    }
+
+    res.json({ from, to, count: enriched.length, orders: enriched });
+  } catch (err) {
+    console.error('Error exporting orders:', err);
+    res.status(500).json({ error: 'Failed to export billing & inventory data' });
+  }
+});
+
+// PUT /api/orders/:id/notes - Save kitchen/billing remark on an order
+router.put('/:id/notes', async (req, res) => {
+  const orderId = Number(req.params.id);
+  const notes = String(req.body?.notes ?? '').trim();
+  try {
+    const { rows } = await db.query('SELECT id FROM orders WHERE id = $1', [orderId]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Order not found' });
+
+    await db.query('UPDATE orders SET notes = $1 WHERE id = $2', [notes, orderId]);
+    const updatedOrder = await getOrderWithDetails(orderId);
+    const io = req.app.get('io');
+    if (io) {
+      io.to('kitchen').emit('order-updated', updatedOrder);
+      io.to(`order:${orderId}`).emit('order-updated', updatedOrder);
+    }
+    res.json(updatedOrder);
+  } catch (err) {
+    console.error('Error updating order notes:', err);
+    res.status(500).json({ error: 'Failed to save kitchen note' });
+  }
+});
+
 // GET /api/orders/:id - Customer live order tracking endpoint
 router.get('/:id', async (req, res) => {
   try {

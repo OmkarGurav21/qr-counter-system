@@ -1,41 +1,45 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { Clock, ReceiptText, ArrowRight, ChevronDown } from 'lucide-react';
+import { Clock, ArrowRight, ChevronDown, SendHorizontal } from 'lucide-react';
+import { getTimeAwareMoodChips } from '../../data/menuData';
 import { FloatingHeroObject } from '../FloatingHero/FloatingHeroObject';
-import { CaramelBrushUnderline, CatCoffeeLogo, FloatingBean3D } from '../CafeArtwork';
+import {
+  CaramelBrushUnderline,
+  CatCoffeeLogo,
+  FloatingBean3D,
+  GarixAiMark,
+} from '../CafeArtwork';
 
 gsap.registerPlugin(ScrollTrigger);
 
 interface WelcomeHeroProps {
   cafeName: string;
   estimatedMinutes: number;
-  activeOrdersCount: number;
-  totalOrdersCount: number;
   primaryActiveOrder: any;
   reduceMotion: boolean;
   scrollY: number;
-  onOpenOrders: () => void;
   onOpenOrderPass: (order: any) => void;
   onExploreClick: () => void;
+  onAskAiWithQuery: (query?: string) => void;
 }
 
 export function WelcomeHero({
   cafeName,
   estimatedMinutes,
-  activeOrdersCount,
-  totalOrdersCount,
   primaryActiveOrder,
   reduceMotion,
   scrollY,
-  onOpenOrders,
   onOpenOrderPass,
   onExploreClick,
+  onAskAiWithQuery,
 }: WelcomeHeroProps) {
   const headerRef = useRef<HTMLElement>(null);
   const heroCopyRef = useRef<HTMLDivElement>(null);
   const scrollCueRef = useRef<HTMLDivElement>(null);
+  const [heroPrompt, setHeroPrompt] = useState('');
+  const moodChips = getTimeAwareMoodChips().slice(0, 3);
   const parallaxY = reduceMotion ? 0 : Math.min(scrollY, 260);
 
   useEffect(() => {
@@ -112,7 +116,7 @@ export function WelcomeHero({
         <FloatingBean3D className="w-5 h-7 bean-drift-b" rotation={-30} />
       </div>
 
-      {/* Minimal Top Bar: Café Brand + Queue Wait + Orders */}
+      {/* Minimal Top Bar: Café Brand + Queue Wait */}
       <div className="relative z-20 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#56321F] text-[#FAF3EC] shadow-sm shrink-0">
@@ -123,30 +127,10 @@ export function WelcomeHero({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 border border-[#E8D8C8] px-3 py-1.5 text-xs font-semibold text-[#2C1A11] shadow-sm font-tabular">
-            <Clock className="w-3.5 h-3.5 text-[#9E532E]" />
-            <span>~{estimatedMinutes}m</span>
-          </span>
-
-          <button
-            type="button"
-            onClick={onOpenOrders}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#56321F] hover:bg-[#432617] text-white px-3.5 py-1.5 text-xs font-semibold shadow-sm transition"
-          >
-            <ReceiptText className="w-3.5 h-3.5 text-[#EED7C5]" />
-            <span>
-              {activeOrdersCount > 0
-                ? `Orders · ${activeOrdersCount}`
-                : totalOrdersCount > 0
-                ? `Orders (${totalOrdersCount})`
-                : 'Orders'}
-            </span>
-            {activeOrdersCount > 0 && (
-              <span className="w-2 h-2 rounded-full bg-emerald-400 pulse-dot" />
-            )}
-          </button>
-        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 border border-[#E8D8C8] px-3 py-1.5 text-xs font-semibold text-[#2C1A11] shadow-sm font-tabular shrink-0">
+          <Clock className="w-3.5 h-3.5 text-[#9E532E]" />
+          <span>~{estimatedMinutes}m</span>
+        </span>
       </div>
 
       {/* Slim Active Order Live Banner (only when customer has an active order) */}
@@ -175,7 +159,7 @@ export function WelcomeHero({
       <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center py-3">
         <FloatingHeroObject cafeName={cafeName} reduceMotion={reduceMotion} />
 
-        <div ref={heroCopyRef} className="will-change-transform flex flex-col items-center">
+        <div ref={heroCopyRef} className="will-change-transform flex flex-col items-center w-full">
           <h1 className="mt-2 font-display font-bold text-[32px] sm:text-[42px] leading-[1.06] tracking-[-0.025em] text-[#2C1A11]">
             Good coffee.{' '}
             <span className="relative inline-block text-[#9E532E] italic font-semibold">
@@ -187,6 +171,58 @@ export function WelcomeHero({
           <p className="mt-2.5 text-sm text-[#7D6657] max-w-xs">
             Discover something delicious today.
           </p>
+
+          {/* Interactive Search & Chat Input Box (Porcelain + Copper + Cat Sparkle) */}
+          <div className="mt-5 w-full max-w-md space-y-2.5">
+            <p className="font-display font-semibold text-sm text-[#2C1A11]">
+              Not sure what to order?{' '}
+              <span className="text-[#9E532E]">Ask our Garix AI</span>
+            </p>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const clean = heroPrompt.trim();
+                setHeroPrompt('');
+                onAskAiWithQuery(clean || undefined);
+              }}
+              className="w-full rounded-2xl bg-white border border-[#DFCEBC] focus-within:border-[#9E532E] p-1.5 pl-3 shadow-[0_12px_28px_-12px_rgba(44,26,17,0.18)] flex items-center gap-2.5 transition"
+            >
+              <span className="w-8 h-8 rounded-xl bg-[#FBF2E8] border border-[#E5D3C0] text-[#2C1A11] flex items-center justify-center shrink-0">
+                <GarixAiMark className="w-5 h-5" sparkleClassName="w-2.5 h-2.5" strokeWidth={4} />
+              </span>
+
+              <input
+                type="text"
+                value={heroPrompt}
+                onChange={(e) => setHeroPrompt(e.target.value)}
+                placeholder="Craving warm, sweet, iced, or a dish…"
+                className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm font-medium text-[#2C1A11] placeholder:text-[#9E8A7B] focus:outline-none"
+                aria-label="Not sure what to order? Ask our Garix AI"
+              />
+
+              <button
+                type="submit"
+                className="w-9 h-9 rounded-xl bg-[#9E532E] hover:bg-[#864423] text-white flex items-center justify-center shrink-0 shadow-sm transition active:scale-95"
+                aria-label="Ask Garix AI"
+              >
+                <SendHorizontal className="w-4 h-4" />
+              </button>
+            </form>
+
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {moodChips.map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  onClick={() => onAskAiWithQuery(chip.prompt)}
+                  className="px-2.5 py-1 rounded-full bg-white/85 hover:bg-white border border-[#E5D3C0] text-[11px] font-medium text-[#56321F] shadow-sm transition active:scale-95"
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 

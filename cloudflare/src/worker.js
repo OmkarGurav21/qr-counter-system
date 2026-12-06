@@ -1183,6 +1183,164 @@ async function handleApi(request, url, env, ctx) {
     return jsonResponse(updated);
   }
 
+  const csvCell = (val) => {
+    const s = String(val ?? '');
+    if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+  };
+
+  if (pathname === '/api/orders/export' && method === 'GET') {
+    const format = (url.searchParams.get('format') || 'json').toLowerCase();
+    const type = (url.searchParams.get('type') || 'orders').toLowerCase();
+    const today = getCafeDateString(env);
+    const from = url.searchParams.get('from') || today;
+    const to = url.searchParams.get('to') || today;
+
+    const { results: orders } = await env.DB.prepare(
+      `SELECT id, token_no, order_date, customer_name, whatsapp_number, notes,
+              total_amount, payment_status, payment_provider, payment_id, status,
+              paid_at, ready_at, completed_at, created_at
+       FROM orders
+       WHERE payment_status = 'paid' AND order_date >= ? AND order_date <= ?
+       ORDER BY id DESC`
+    )
+      .bind(from, to)
+      .all();
+
+    const orderIds = (orders || []).map((o) => o.id);
+    let lineItems = [];
+    if (orderIds.length > 0) {
+      const ph = orderIds.map(() => '?').join(',');
+      const { results } = await env.DB.prepare(
+        `SELECT oi.order_id, oi.menu_item_id, oi.item_name, oi.unit_price, oi.qty,
+                COALESCE(m.category, 'Counter') AS category
+         FROM order_items oi
+         LEFT JOIN menu_items m ON m.id = oi.menu_item_id
+         WHERE oi.order_id IN (${ph})
+         ORDER BY oi.order_id DESC, oi.id ASC`
+      )
+        .bind(...orderIds)
+        .all();
+      lineItems = results || [];
+    }
+
+    if (type === 'inventory') {
+      const { results: allMenu } = await env.DB.prepare(
+        'SELECT id, name, category, price, active FROM menu_items ORDER BY id ASC'
+      ).all();
+      const soldMap = new Map();
+      for (const li of lineItems) {
+        const key = li.menu_item_id || li.item_name;
+        const prev = soldMap.get(key) || { units_sold: 0, gross_sales: 0 };
+        soldMap.set(key, {
+          units_sold: prev.units_sold + Number(li.qty || 0),
+          gross_sales: prev.gross_sales + Number(li.unit_price || 0) * Number(li.qty || 0),
+        });
+      }
+      const inventoryRows = (allMenu || []).map((m) => {
+        const agg = soldMap.get(m.id) || { units_sold: 0, gross_sales: 0 };
+        return {
+          sku_code: `GRX-${String(m.id).padStart(3, '0')}`,
+          menu_item_id: m.id,
+          item_name: m.name,
+          category: m.category,
+          unit_price: Number(m.price),
+          units_sold: agg.units_sold,
+          gross_sales: Number(agg.gross_sales.toFixed(2)),
+          active: Boolean(m.active),
+        };
+      });
+      if (format === 'csv') {
+        const header = 'sku_code,menu_item_id,item_name,category,unit_price,units_sold,gross_sales,active';
+        const lines = inventoryRows.map((r) =>
+          [r.sku_code, r.menu_item_id, r.item_name, r.category, r.unit_price, r.units_sold, r.gross_sales, r.active]
+            .map(csvCell)
+            .join(',')
+        );
+        return new Response([header, ...lines].join('\n'), {
+          headers: {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="garix-inventory-${from}-to-${to}.csv"`,
+            ...CORS_HEADERS,
+          },
+        });
+      }
+      return jsonResponse({ from, to, count: inventoryRows.length, inventory: inventoryRows });
+    }
+
+    const itemsByOrder = new Map();
+    for (const li of lineItems) {
+      const list = itemsByOrder.get(li.order_id) || [];
+      list.push({
+        sku_code: li.menu_item_id ? `GRX-${String(li.menu_item_id).padStart(3, '0')}` : '',
+        menu_item_id: li.menu_item_id,
+        item_name: li.item_name,
+        category: li.category,
+        qty: Number(li.qty),
+        unit_price: Number(li.unit_price),
+        line_total: Number((Number(li.unit_price) * Number(li.qty)).toFixed(2)),
+      });
+      itemsByOrder.set(li.order_id, list);
+    }
+
+    const enriched = (orders || []).map((o) => ({
+      ...o,
+      total_amount: Number(o.total_amount),
+      items: itemsByOrder.get(o.id) || [],
+    }));
+
+    if (format === 'csv') {
+      const header =
+        'order_id,token_no,order_date,paid_at,customer_name,whatsapp_number,sku_code,item_name,category,qty,unit_price,line_total,order_total,payment_provider,payment_id,status,kitchen_notes';
+      const lines = [];
+      for (const ord of enriched) {
+        if (ord.items.length === 0) {
+          lines.push(
+            [
+              ord.id, ord.token_no || ord.id, ord.order_date, ord.paid_at || ord.created_at,
+              ord.customer_name, ord.whatsapp_number, '', '', '', 0, 0, 0,
+              ord.total_amount, ord.payment_provider || '', ord.payment_id || '', ord.status, ord.notes || '',
+            ].map(csvCell).join(',')
+          );
+        } else {
+          for (const li of ord.items) {
+            lines.push(
+              [
+                ord.id, ord.token_no || ord.id, ord.order_date, ord.paid_at || ord.created_at,
+                ord.customer_name, ord.whatsapp_number, li.sku_code, li.item_name, li.category,
+                li.qty, li.unit_price, li.line_total, ord.total_amount,
+                ord.payment_provider || '', ord.payment_id || '', ord.status, ord.notes || '',
+              ].map(csvCell).join(',')
+            );
+          }
+        }
+      }
+      return new Response([header, ...lines].join('\n'), {
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="garix-orders-${from}-to-${to}.csv"`,
+          ...CORS_HEADERS,
+        },
+      });
+    }
+
+    return jsonResponse({ from, to, count: enriched.length, orders: enriched });
+  }
+
+  const notesMatch = pathname.match(/^\/api\/orders\/(\d+)\/notes$/);
+  if (notesMatch && method === 'PUT') {
+    const orderId = Number(notesMatch[1]);
+    const body = await request.json().catch(() => ({}));
+    const notes = String(body?.notes ?? '').trim();
+    const existing = await env.DB.prepare('SELECT id FROM orders WHERE id = ?').bind(orderId).first();
+    if (!existing) return jsonResponse({ error: 'Order not found' }, 404);
+    await env.DB.prepare('UPDATE orders SET notes = ? WHERE id = ?').bind(notes, orderId).run();
+    const updated = await getOrderWithDetails(env, orderId);
+    await broadcastEvent(env, 'kitchen', 'order-updated', updated);
+    await broadcastEvent(env, `order:${orderId}`, 'order-updated', updated);
+    return jsonResponse(updated);
+  }
+
   const orderGetMatch = pathname.match(/^\/api\/orders\/(\d+)$/);
   if (orderGetMatch && method === 'GET') {
     const order = await getOrderWithDetails(env, orderGetMatch[1]);
@@ -1393,6 +1551,327 @@ async function handleApi(request, url, env, ctx) {
     });
 
     return jsonResponse({ dispatched: true, log, narrative, metrics });
+  }
+
+  if (pathname === '/api/ai/recommend' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const query = String(body?.query || '').trim();
+    const cartItemIds = Array.isArray(body?.cartItemIds) ? body.cartItemIds : [];
+
+    if (!query) {
+      return jsonResponse({ error: 'Tell us what you are in the mood for.' }, 400);
+    }
+
+    const { results: menuItems } = await env.DB.prepare(
+      'SELECT id, name, category, description, price, prep_minutes, is_veg, active FROM menu_items WHERE active = 1 ORDER BY id ASC'
+    ).all();
+
+    const activeItems = (menuItems || []).map((m) => ({
+      id: m.id,
+      name: m.name,
+      category: m.category,
+      description: m.description || '',
+      price: Number(m.price),
+      prep_minutes: m.prep_minutes,
+      is_veg: Boolean(m.is_veg),
+    }));
+
+    if (env.GEMINI_API_KEY && activeItems.length > 0) {
+      try {
+        const validIds = new Set(activeItems.map((m) => m.id));
+        const res = await callGeminiStructured(env, {
+          input: [
+            'You are Garix, the warm, concise AI Food & Coffee Concierge for Garix Brew & Bite.',
+            `Customer request: "${query}"`,
+            cartItemIds.length > 0 ? `Already in customer's bag (IDs): ${JSON.stringify(cartItemIds)}` : '',
+            'Pick 2 to 4 best-matching items STRICTLY from this active menu list (use exact item IDs, never invent items or prices):',
+            JSON.stringify(activeItems),
+            'Write a warm, empathetic 1-sentence reply (under 18 words) and a crisp 6-12 word reason for each picked item.',
+            'If the user mentions dietary/brew tweaks (e.g. dairy-free/oat milk, less sweet/sugar, extra shot, light ice, extra crisp), set suggested_custom { primary, secondary } using standard cafe presets (Oat Milk, Almond Milk, Less Sugar, Extra Espresso Shot, Light Ice, Extra Crisp).',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          schema: {
+            type: 'object',
+            properties: {
+              reply: { type: 'string' },
+              recommendations: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    item_id: { type: 'integer' },
+                    reason: { type: 'string' },
+                    suggested_custom: {
+                      type: 'object',
+                      properties: {
+                        primary: { type: 'string' },
+                        secondary: { type: 'string' },
+                      },
+                    },
+                  },
+                  required: ['item_id', 'reason'],
+                },
+              },
+            },
+            required: ['reply', 'recommendations'],
+          },
+        });
+        const filtered = (res?.parsed?.recommendations || [])
+          .filter((r) => validIds.has(r.item_id))
+          .slice(0, 4);
+        if (filtered.length > 0) {
+          return jsonResponse({
+            engine: res.model,
+            reply: res.parsed.reply,
+            recommendations: filtered,
+          });
+        }
+      } catch {
+        // Fall through to deterministic mood matcher
+      }
+    }
+
+    const q = query.toLowerCase();
+    const priceMatch = q.match(/(?:under|below|less than|<=?)\s*(?:rs\.?|₹)?\s*(\d+)/i);
+    const maxPrice = priceMatch ? Number(priceMatch[1]) : null;
+    const vegOnly = /\b(veg|vegetarian|eggless)\b/i.test(q);
+    const qWithoutNegSweet = q.replace(/\b(less|low|no|not|without)\s+(sweet|sugar)\b/gi, '');
+    const wantsWarm = /\b(warm|hot|sad|low|cozy|comfort|rain|tired|hug|soothing|chill|sick)\b/i.test(q);
+    const wantsCold = /\b(cold|iced|ice|refresh|summer|cool|frappe|chilled)\b/i.test(q);
+    const wantsSweet = /\b(sweet|chocolate|cake|dessert|brownie|treat|sugar|craving|mood)\b/i.test(qWithoutNegSweet);
+    const wantsSavory = /\b(hungry|meal|lunch|dinner|snack|savory|spicy|sandwich|panini|savoury|bread)\b/i.test(q);
+    const wantsCaffeine = /\b(coffee|espresso|caffeine|awake|focus|work|study|strong|boost)\b/i.test(q);
+
+    let candidates = activeItems.filter((item) => {
+      if (maxPrice !== null && item.price > maxPrice) return false;
+      if (vegOnly && !item.is_veg) return false;
+      return true;
+    });
+    if (candidates.length === 0) candidates = activeItems;
+
+    const scored = candidates.map((item) => {
+      const text = `${item.name} ${item.category} ${item.description}`.toLowerCase();
+      let score = 0;
+      const isIced = /\b(iced|cold|frappuccino|lemonade)\b/.test(text);
+      const isHotDrink = /\b(hot|latte|cappuccino|macchiato|mocha|chai|espresso|chocolate)\b/.test(text) && !isIced;
+      const isDessert = /\b(cake|brownie|cheesecake|dessert|truffle|chocolate|muffin)\b/.test(text);
+      const isSavory = /\b(panini|ciabatta|sandwich|toast|dosa|idli|savory)\b/.test(text);
+
+      if (wantsWarm) {
+        if (isHotDrink) score += 5;
+        if (/\b(hot chocolate|cappuccino|caramel macchiato|brownie|croissant|panini)\b/.test(text)) score += 3;
+        if (isIced) score -= 4;
+      }
+      if (wantsCold) {
+        if (isIced) score += 6;
+        if (isHotDrink) score -= 3;
+      }
+      if (wantsSweet && (isDessert || /\b(caramel|chocolate|croissant|muffin)\b/.test(text))) score += 5;
+      if (wantsSavory && isSavory) score += 6;
+      if (wantsCaffeine && /\b(espresso|cold brew|latte|cappuccino|macchiato|frappuccino)\b/.test(text)) score += 5;
+      for (const token of q.split(/[^a-z0-9]+/).filter((t) => t.length >= 3)) {
+        if (text.includes(token)) score += 2;
+      }
+      return { item, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score || a.item.price - b.item.price);
+    const picks = scored.slice(0, 3).map(({ item }) => {
+      const text = `${item.name} ${item.category}`.toLowerCase();
+      const isBeverage = /\b(coffee|espresso|macchiato|cappuccino|latte|frappuccino|brew|chai|tea|chocolate)\b/.test(text);
+      const isLemonade = /\blemonade\b/.test(text);
+      const isSavory = /\b(panini|ciabatta|sandwich|toast)\b/.test(text);
+      let primary;
+      let secondary;
+      if (/\b(dairy[- ]?free|vegan|lactose|oat)\b/i.test(q) && isBeverage && !isLemonade) primary = 'Oat Milk';
+      else if (/\balmond\b/i.test(q) && isBeverage && !isLemonade) primary = 'Almond Milk';
+      if (/\b(less sweet|no sugar|low sugar|unsweetened|sugar[- ]?free)\b/i.test(q)) {
+        secondary = isLemonade ? 'Less Sweet' : isBeverage ? 'Less Sugar' : undefined;
+      } else if (/\b(strong|extra shot|double|caffeine kick)\b/i.test(q) && isBeverage && !isLemonade) {
+        secondary = 'Extra Espresso Shot';
+      } else if (/\b(light ice|no ice)\b/i.test(q) && (isLemonade || /\b(iced|cold)\b/.test(text))) {
+        secondary = /\bno ice\b/i.test(q) ? 'No Ice' : 'Light Ice';
+      } else if (/\b(crisp|crispy|extra crisp)\b/i.test(q) && isSavory) {
+        primary = 'Extra Crisp';
+      }
+      const suggested_custom =
+        primary || secondary ? { ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}) } : undefined;
+      return {
+        item_id: item.id,
+        reason: wantsWarm
+          ? `Warm, comforting ${item.category.toLowerCase()} favorite`
+          : wantsCold
+          ? `Chilled pick-me-up ready in ~${item.prep_minutes || 3} mins`
+          : wantsSweet
+          ? 'Rich treat to lift your mood'
+          : wantsSavory
+          ? 'Freshly toasted & satisfying counter bite'
+          : `${item.category} pick · ready in ~${item.prep_minutes || 4} mins`,
+        ...(suggested_custom ? { suggested_custom } : {}),
+      };
+    });
+
+    const reply =
+      wantsWarm && /\b(sad|low|tired|hug)\b/i.test(q)
+        ? 'Sending warmth your way — these cozy comfort picks from the counter should help.'
+        : wantsWarm
+        ? 'Warm, comforting pours and fresh bakes coming right up.'
+        : wantsCold
+        ? 'Cool, refreshing picks to recharge your day.'
+        : wantsSweet
+        ? 'Something sweet and indulgent to brighten your mood.'
+        : wantsSavory
+        ? 'Warm, hearty bites straight off the counter press.'
+        : 'Here are a few freshly crafted picks from our counter for you.';
+
+    return jsonResponse({ engine: 'smart-concierge', reply, recommendations: picks });
+  }
+
+  if (pathname === '/api/ai/auto-write-item' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const cleanName = String(body?.name || '').trim();
+    const cleanCat = String(body?.category || 'Signature').trim();
+    const price = body?.price;
+    if (!cleanName) return jsonResponse({ error: 'Enter an item name first.' }, 400);
+
+    const lower = `${cleanName} ${cleanCat}`.toLowerCase();
+    const fallback = {
+      engine: 'smart-writer',
+      description: `Freshly crafted ${cleanName.toLowerCase()} prepared to order at our counter.`,
+      prep_minutes: /\b(cold|iced|lemonade|croissant|muffin|cake|brownie|cheesecake)\b/.test(lower)
+        ? 3
+        : /\b(panini|ciabatta|sandwich|dosa)\b/.test(lower)
+        ? 6
+        : 4,
+      is_veg: !/\b(chicken|egg|bacon|ham|turkey|tuna|fish|meat|mutton|pepperoni)\b/.test(lower),
+    };
+    if (/\b(espresso|latte|macchiato|cappuccino|mocha)\b/.test(lower)) {
+      fallback.description = `Velvety double-shot ${cleanName.toLowerCase()} balanced with steamed milk & warm aroma.`;
+    } else if (/\b(cold brew|frappuccino|iced)\b/.test(lower)) {
+      fallback.description = `Chilled slow-steeped ${cleanName.toLowerCase()} poured over crystal ice for a crisp finish.`;
+    } else if (/\b(croissant|pastry|muffin)\b/.test(lower)) {
+      fallback.description = `Flaky, golden-baked ${cleanName.toLowerCase()} served warm from our morning batch.`;
+    } else if (/\b(cake|brownie|cheesecake)\b/.test(lower)) {
+      fallback.description = `Rich, decadent ${cleanName.toLowerCase()} crafted for sweet counter indulgence.`;
+    } else if (/\b(panini|ciabatta|sandwich|toast)\b/.test(lower)) {
+      fallback.description = `Artisan pressed ${cleanName.toLowerCase()} layered with herbs, melted cheese & signature sauce.`;
+    }
+
+    if (env.GEMINI_API_KEY) {
+      try {
+        const res = await callGeminiStructured(env, {
+          input: `Write an editorial, appetizing 1-sentence cafe menu description (10-16 words), realistic prep_minutes (2-10), and is_veg boolean for: "${cleanName}" in category "${cleanCat}"${price ? ` priced at ₹${price}` : ''}.`,
+          schema: {
+            type: 'object',
+            properties: {
+              description: { type: 'string' },
+              prep_minutes: { type: 'integer' },
+              is_veg: { type: 'boolean' },
+            },
+            required: ['description', 'prep_minutes', 'is_veg'],
+          },
+        });
+        if (res?.parsed?.description) {
+          return jsonResponse({ engine: res.model, ...res.parsed });
+        }
+      } catch {
+        // Fallback already populated
+      }
+    }
+    return jsonResponse(fallback);
+  }
+
+  if (pathname === '/api/ai/combo-suggestions' && method === 'GET') {
+    const [{ results: menuRows }, { results: salesRows }] = await Promise.all([
+      env.DB.prepare('SELECT id, name, category, price, active FROM menu_items WHERE active = 1 ORDER BY id ASC').all(),
+      env.DB.prepare(
+        `SELECT oi.menu_item_id, COALESCE(SUM(oi.qty), 0) AS units_sold
+         FROM order_items oi
+         JOIN orders o ON o.id = oi.order_id
+         WHERE o.payment_status = 'paid'
+         GROUP BY oi.menu_item_id`
+      ).all(),
+    ]);
+
+    const active = menuRows || [];
+    const salesCountById = {};
+    for (const r of salesRows || []) {
+      if (r.menu_item_id) salesCountById[r.menu_item_id] = Number(r.units_sold || 0);
+    }
+    if (active.length < 2) {
+      return jsonResponse({ engine: 'smart-heuristic', combos: [], salesCountById });
+    }
+
+    const sortedBySales = [...active].sort((a, b) => (salesCountById[b.id] || 0) - (salesCountById[a.id] || 0));
+    const topAnchors = sortedBySales.slice(0, Math.min(4, active.length));
+    const slowMovers = [...sortedBySales].reverse().slice(0, Math.min(5, active.length));
+
+    const buildFallback = () => {
+      const combos = [];
+      for (let i = 0; i < Math.min(3, slowMovers.length); i++) {
+        const slow = slowMovers[i];
+        const anchor =
+          topAnchors.find((a) => a.id !== slow.id && a.category !== slow.category) ||
+          topAnchors.find((a) => a.id !== slow.id);
+        if (!anchor) continue;
+        const bundlePrice = Math.max(99, Math.round(((Number(anchor.price) + Number(slow.price)) * 0.9) / 5) * 5);
+        combos.push({
+          combo_name: `${anchor.name.split(' ').slice(0, 2).join(' ')} + ${slow.name.split(' ').slice(0, 2).join(' ')} Pair`,
+          anchor_item_id: anchor.id,
+          slow_item_id: slow.id,
+          suggested_price: bundlePrice,
+          pitch: `Pair bestseller ${anchor.name} with slow-mover ${slow.name} to lift attachment.`,
+        });
+      }
+      return { engine: 'smart-heuristic', combos };
+    };
+
+    if (env.GEMINI_API_KEY) {
+      try {
+        const compact = active.map((m) => ({
+          id: m.id,
+          name: m.name,
+          category: m.category,
+          price: Number(m.price),
+          units_sold_7d: salesCountById[m.id] || 0,
+        }));
+        const validIds = new Set(active.map((m) => m.id));
+        const res = await callGeminiStructured(env, {
+          input: `You are optimizing cafe profit margins. Given recent unit sales, propose 2-3 high-margin combos pairing a high-volume bestseller (anchor_item_id) with a low-selling item (slow_item_id) at ~10% bundle discount:\n${JSON.stringify(compact)}`,
+          schema: {
+            type: 'object',
+            properties: {
+              combos: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    combo_name: { type: 'string' },
+                    anchor_item_id: { type: 'integer' },
+                    slow_item_id: { type: 'integer' },
+                    suggested_price: { type: 'number' },
+                    pitch: { type: 'string' },
+                  },
+                  required: ['combo_name', 'anchor_item_id', 'slow_item_id', 'suggested_price', 'pitch'],
+                },
+              },
+            },
+            required: ['combos'],
+          },
+        });
+        const filtered = (res?.parsed?.combos || []).filter(
+          (c) => validIds.has(c.anchor_item_id) && validIds.has(c.slow_item_id) && c.anchor_item_id !== c.slow_item_id
+        );
+        if (filtered.length > 0) {
+          return jsonResponse({ engine: res.model, combos: filtered, salesCountById });
+        }
+      } catch {
+        // Fallback already populated
+      }
+    }
+
+    return jsonResponse({ ...buildFallback(), salesCountById });
   }
 
   // SETTINGS ROUTES

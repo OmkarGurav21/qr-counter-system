@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, ReceiptText } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { slugifyCategory } from '../data/menuData';
 import { useScrollProgress } from '../hooks/useScrollProgress';
 import { useMenuStore } from '../context/MenuStoreContext';
 import { MenuLoadingState } from '../components/MenuLoadingState';
 import { ProductGrid } from '../components/ProductGrid/ProductGrid';
-import { CategoryNavigation } from '../components/CategoryNavigation/CategoryNavigation';
-import { GlobalSearchModal } from '../components/Search/GlobalSearchModal';
+import { BottomDockNav } from '../components/BottomDock/BottomDockNav';
 import { FloatingCartBar } from '../components/Cart/FloatingCartBar';
 import { getItemPhotoUrl } from '../components/CafeArtwork';
 import type { CategoryGroup, MenuItem } from '../types/menu';
@@ -24,16 +23,9 @@ export default function CategoryPage() {
     fetchMenu,
     cart,
     itemCustomizations,
-    totalItems,
     addItem,
     removeItem,
     openItemDetailSheet,
-    searchOpen,
-    setSearchOpen,
-    setOrdersDrawerOpen,
-    recentOrders,
-    activeOrders,
-    syncSavedOrders,
   } = useMenuStore();
 
   const { scrollY, reduceMotion } = useScrollProgress();
@@ -240,8 +232,8 @@ export default function CategoryPage() {
       <header
         className={`fixed top-0 left-0 right-0 z-30 transition-colors duration-300 ${
           headerScrolled
-            ? 'bg-[#FAF3EC]/92 backdrop-blur-md border-b border-[#E8D8C8]/80 shadow-sm'
-            : 'bg-gradient-to-b from-[#1A0E08]/65 via-[#1A0E08]/25 to-transparent'
+            ? 'bg-[#FAF3EC]/95 backdrop-blur-md border-b border-[#E8D8C8] shadow-sm'
+            : 'bg-gradient-to-b from-[#1A0E08]/70 via-[#1A0E08]/30 to-transparent'
         }`}
       >
         <div className="max-w-2xl mx-auto px-3 py-3 flex items-center justify-between gap-2">
@@ -259,16 +251,16 @@ export default function CategoryPage() {
             <ArrowLeft className="w-4 h-4" />
           </button>
 
-          {/* Center: Category Pill Bar with Previous & Next Hints (zero overlap) */}
-          <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-0.5">
+          {/* Center: Category Pill Bar with Previous & Next Hints (mathematically centered) */}
+          <div className="flex-1 min-w-0 grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 px-1">
             {prevGroup ? (
               <button
                 type="button"
                 onClick={() => switchToCategory(prevGroup, -1)}
-                className={`flex-1 min-w-0 text-right truncate text-[10px] sm:text-[11px] font-medium py-1 transition ${
+                className={`min-w-0 text-right truncate text-[11px] font-medium py-1 transition ${
                   headerScrolled
-                    ? 'text-[#7D6657]/80 hover:text-[#2C1A11]'
-                    : 'text-white/70 hover:text-white'
+                    ? 'text-[#56321F]/75 hover:text-[#2C1A11]'
+                    : 'text-white/80 hover:text-white drop-shadow-sm'
                 }`}
                 title={prevGroup.name}
                 aria-label={`Previous: ${prevGroup.name}`}
@@ -276,7 +268,7 @@ export default function CategoryPage() {
                 {prevGroup.name}
               </button>
             ) : (
-              <span className="flex-1" />
+              <span />
             )}
 
             <AnimatePresence mode="wait" initial={false}>
@@ -290,7 +282,7 @@ export default function CategoryPage() {
                 animate={{ opacity: 1, x: 0, scale: 1 }}
                 exit={reduceMotion ? undefined : { opacity: 0, x: -swipeDirection * 18 }}
                 transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className={`px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold truncate max-w-[152px] sm:max-w-[210px] shadow-sm shrink-0 ${
+                className={`px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold truncate max-w-[165px] sm:max-w-[220px] shadow-sm ${
                   headerScrolled
                     ? 'bg-[#2C1A11] text-white'
                     : 'bg-white/95 text-[#2C1A11] border border-white/50'
@@ -304,10 +296,10 @@ export default function CategoryPage() {
               <button
                 type="button"
                 onClick={() => switchToCategory(nextGroup, 1)}
-                className={`flex-1 min-w-0 text-left truncate text-[10px] sm:text-[11px] font-medium py-1 transition ${
+                className={`min-w-0 text-left truncate text-[11px] font-medium py-1 transition ${
                   headerScrolled
-                    ? 'text-[#7D6657]/80 hover:text-[#2C1A11]'
-                    : 'text-white/70 hover:text-white'
+                    ? 'text-[#56321F]/75 hover:text-[#2C1A11]'
+                    : 'text-white/80 hover:text-white drop-shadow-sm'
                 }`}
                 title={nextGroup.name}
                 aria-label={`Next: ${nextGroup.name}`}
@@ -315,34 +307,12 @@ export default function CategoryPage() {
                 {nextGroup.name}
               </button>
             ) : (
-              <span className="flex-1" />
+              <span />
             )}
           </div>
 
-          {/* Right: Orders Button */}
-          <button
-            type="button"
-            onClick={() => {
-              setOrdersDrawerOpen(true);
-              syncSavedOrders();
-            }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#56321F] hover:bg-[#432617] text-white px-3 py-1.5 text-xs font-semibold shadow-sm transition shrink-0"
-          >
-            <ReceiptText className="w-3.5 h-3.5 text-[#EED7C5]" />
-            <span className="hidden sm:inline">
-              {activeOrders.length > 0
-                ? `Orders · ${activeOrders.length}`
-                : recentOrders.length > 0
-                ? `Orders (${recentOrders.length})`
-                : 'Orders'}
-            </span>
-            <span className="sm:hidden">
-              {activeOrders.length > 0 ? activeOrders.length : 'Orders'}
-            </span>
-            {activeOrders.length > 0 && (
-              <span className="w-2 h-2 rounded-full bg-emerald-400 pulse-dot" />
-            )}
-          </button>
+          {/* Right balancing spacer so center category pill bar stays perfectly centered */}
+          <span className="w-9 h-9 shrink-0" aria-hidden="true" />
         </div>
       </header>
 
@@ -470,28 +440,11 @@ export default function CategoryPage() {
         </div>
       </main>
 
-      {/* SAME FLOATING DIRECT CATEGORY NAVIGATION, GLOBAL SEARCH & CART AS /menu */}
-      <CategoryNavigation
-        categories={categoryGroups}
+      {/* STICKY 3-BUTTON EXPANDING BOTTOM NAVBAR + PANELS */}
+      <BottomDockNav
         activeCategoryId={activeGroup.id}
-        hasCartItems={totalItems > 0}
         reduceMotion={reduceMotion}
-        onSelectCategory={(cat) => {
-          const targetIdx = categoryGroups.findIndex((g) => g.id === cat.id);
-          const dir: 1 | -1 = targetIdx >= activeIndex ? 1 : -1;
-          switchToCategory(cat, dir);
-        }}
         onSelectProduct={handleJumpToProduct}
-        onOpenSearch={() => setSearchOpen(true)}
-      />
-
-      <GlobalSearchModal
-        isOpen={searchOpen}
-        items={menuItems}
-        cart={cart}
-        onClose={() => setSearchOpen(false)}
-        onSelectProduct={handleJumpToProduct}
-        onQuickAdd={addItem}
       />
 
       <FloatingCartBar />

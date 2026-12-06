@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Search } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { CategoryNavigationButton } from './CategoryNavigationButton';
 import { CategoryNavigationPanel } from './CategoryNavigationPanel';
 import type { CategoryGroup, MenuItem } from '../../types/menu';
@@ -92,15 +92,16 @@ export function CategoryNavigation({
       </AnimatePresence>
 
       <div className="flex items-center gap-2">
-        {/* Persistent Quick Global Search Trigger */}
+        {/* Persistent Garix AI Chat Trigger */}
         <motion.button
           type="button"
           whileTap={{ scale: 0.92 }}
           onClick={handleOpenSearch}
-          aria-label="Search menu"
-          className="w-11 h-11 rounded-full bg-white/95 hover:bg-white backdrop-blur-md text-[#2C1A11] border border-[#DFCEBC] shadow-[0_12px_26px_-8px_rgba(44,26,17,0.28)] flex items-center justify-center transition"
+          aria-label="Chat with Garix AI"
+          className="h-11 px-3.5 rounded-full bg-gradient-to-br from-[#9E532E] to-[#56321F] hover:brightness-110 text-white border border-[#EED7C5]/40 shadow-[0_12px_28px_-6px_rgba(158,83,46,0.5)] flex items-center gap-1.5 transition"
         >
-          <Search className="w-4 h-4 text-[#9E532E]" />
+          <Sparkles className="w-4 h-4 text-[#F6DFC9]" />
+          <span className="text-xs font-semibold tracking-tight">Garix AI</span>
         </motion.button>
 
         <CategoryNavigationButton

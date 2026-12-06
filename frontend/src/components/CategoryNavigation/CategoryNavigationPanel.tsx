@@ -71,7 +71,7 @@ export function CategoryNavigationPanel({
           className="w-full rounded-full bg-[#FAF3EC] hover:bg-[#EFE2D5] border border-[#E2D0BE] px-3.5 py-2 flex items-center gap-2 text-xs text-[#7D6657] transition"
         >
           <Search className="w-3.5 h-3.5 text-[#9E532E]" />
-          <span>Search all products…</span>
+          <span>Ask Garix AI or search…</span>
         </button>
       </div>
 

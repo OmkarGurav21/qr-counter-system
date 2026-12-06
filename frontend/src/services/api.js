@@ -49,6 +49,18 @@ export const getKitchenOrders = async () =>
   (await api.get('/orders/kitchen')).data;
 export const updateOrderStatus = async (orderId, status) =>
   (await api.put(`/orders/${orderId}/status`, { status })).data;
+export const updateOrderNotes = async (orderId, notes) =>
+  (await api.put(`/orders/${orderId}/notes`, { notes })).data;
+export const exportOrdersBilling = async ({ from, to, type = 'orders', format = 'json' } = {}) =>
+  (await api.get('/orders/export', { params: { from, to, type, format } })).data;
+export const getOrdersExportUrl = ({ from, to, type = 'orders', format = 'csv' } = {}) => {
+  const params = new URLSearchParams();
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  params.set('type', type);
+  params.set('format', format);
+  return `${API_ORIGIN}/api/orders/export?${params.toString()}`;
+};
 export const getWhatsAppLogs = async () =>
   (await api.get('/orders/whatsapp-logs')).data;
 
@@ -73,6 +85,12 @@ export const getAiDailyDigest = async (date) =>
   (await api.get('/ai/daily-digest', { params: date ? { date } : {} })).data;
 export const sendAiDigestWhatsApp = async (payload) =>
   (await api.post('/ai/daily-digest/send-whatsapp', payload)).data;
+export const aiRecommendMenu = async (payload) =>
+  (await api.post('/ai/recommend', payload)).data;
+export const aiAutoWriteItem = async (payload) =>
+  (await api.post('/ai/auto-write-item', payload)).data;
+export const getAiComboSuggestions = async () =>
+  (await api.get('/ai/combo-suggestions')).data;
 
 // Cafe Settings & Master Counter QR
 export const getSettings = async () => (await api.get('/settings')).data;
