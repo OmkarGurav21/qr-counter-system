@@ -8,6 +8,7 @@ const {
   sendOrderReceipt,
   sendOrderReadyAlert,
 } = require('../services/whatsappService');
+const { generateDynamicCartUpsells } = require('../services/aiService');
 
 function safeParseJson(str, fallback = []) {
   try {
@@ -65,7 +66,7 @@ router.get('/eta', async (req, res) => {
   }
 });
 
-// POST /api/orders/upsells - Fast (<5ms) AI-precomputed cart upsell recommendations
+// POST /api/orders/upsells - Automated AI bag-aware upsell recommendations
 router.post('/upsells', async (req, res) => {
   try {
     const cartItemIds = Array.isArray(req.body?.cartItemIds)
@@ -82,36 +83,14 @@ router.post('/upsells', async (req, res) => {
     }
 
     const { rows: activeMenu } = await db.query(
-      'SELECT id, name, category, description, price, prep_minutes, is_veg, upsell_targets FROM menu_items WHERE active = true'
+      'SELECT id, name, category, description, price, prep_minutes, is_veg, upsell_targets, active FROM menu_items WHERE active = true'
     );
 
     const byId = new Map(activeMenu.map((m) => [m.id, m]));
-    const inCart = new Set(cartItemIds);
-    const candidates = new Map();
+    const cartItems = cartItemIds.map((id) => byId.get(id)).filter(Boolean);
+    const result = await generateDynamicCartUpsells({ cartItems, activeMenu });
 
-    for (const cartId of cartItemIds) {
-      const source = byId.get(cartId);
-      if (!source) continue;
-      const targets = safeParseJson(source.upsell_targets, []);
-      for (const t of targets) {
-        if (inCart.has(t.item_id)) continue;
-        const targetItem = byId.get(t.item_id);
-        if (!targetItem) continue;
-        if (!candidates.has(targetItem.id)) {
-          candidates.set(targetItem.id, {
-            id: targetItem.id,
-            name: targetItem.name,
-            category: targetItem.category,
-            price: Number(targetItem.price),
-            prep_minutes: Number(targetItem.prep_minutes || 3),
-            is_veg: targetItem.is_veg,
-            pitch: t.pitch || `Pairs well with ${source.name}`,
-          });
-        }
-      }
-    }
-
-    res.json({ suggestions: Array.from(candidates.values()).slice(0, 2) });
+    res.json(result);
   } catch (err) {
     console.error('Error resolving cart upsells:', err);
     res.status(500).json({ error: 'Failed to resolve upsells' });

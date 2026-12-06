@@ -3,8 +3,150 @@ const { z } = require('zod');
 let cachedClient = null;
 let cachedKey = null;
 
+function cleanEnvKey(val) {
+  const s = String(val || '').trim();
+  if (!s || /^your[_-]/i.test(s) || /_here$/i.test(s) || /^xxx/i.test(s)) {
+    return '';
+  }
+  return s;
+}
+
+function getOpenAICompatConfig() {
+  const groqKey = cleanEnvKey(process.env.GROQ_API_KEY);
+  if (groqKey) {
+    return {
+      provider: 'groq',
+      baseUrl: (process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, ''),
+      apiKey: groqKey,
+      model: process.env.LLM_MODEL || 'llama-3.3-70b-versatile',
+    };
+  }
+  const openrouterKey = cleanEnvKey(process.env.OPENROUTER_API_KEY);
+  if (openrouterKey) {
+    return {
+      provider: 'openrouter',
+      baseUrl: (process.env.LLM_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/$/, ''),
+      apiKey: openrouterKey,
+      model: process.env.LLM_MODEL || 'meta-llama/llama-3.3-70b-instruct:free',
+    };
+  }
+  const customKey = cleanEnvKey(process.env.LLM_API_KEY);
+  const ollamaUrl = cleanEnvKey(process.env.OLLAMA_BASE_URL);
+  if (customKey || ollamaUrl) {
+    return {
+      provider: ollamaUrl ? 'ollama' : 'openai-compat',
+      baseUrl: (process.env.LLM_BASE_URL || ollamaUrl || 'http://localhost:11434/v1').replace(/\/$/, ''),
+      apiKey: customKey || 'ollama',
+      model: process.env.LLM_MODEL || 'llama3.2',
+    };
+  }
+  return null;
+}
+
+function getModelName() {
+  const compat = getOpenAICompatConfig();
+  if (compat) return compat.model;
+  return process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+}
+
+function getActiveAiInfo() {
+  const compat = getOpenAICompatConfig();
+  if (compat) {
+    return { configured: true, provider: compat.provider, model: compat.model };
+  }
+  if (cleanEnvKey(process.env.GEMINI_API_KEY) || cleanEnvKey(process.env.GOOGLE_API_KEY)) {
+    return {
+      configured: true,
+      provider: 'gemini',
+      model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+    };
+  }
+  return { configured: false, provider: 'fallback', model: 'smart-heuristic' };
+}
+
+function extractJsonObject(rawText = '') {
+  const cleaned = String(rawText || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+    throw new Error('Invalid JSON from LLM');
+  }
+}
+
+async function callStructuredLLM({ systemPrompt = '', userPrompt = '', messages = [], schema, zodSchema }) {
+  const compat = getOpenAICompatConfig();
+  if (compat) {
+    const chatMessages = [];
+    if (systemPrompt) {
+      chatMessages.push({
+        role: 'system',
+        content: `${systemPrompt}\nRespond ONLY with valid raw JSON matching this schema:\n${JSON.stringify(schema)}`,
+      });
+    }
+    for (const m of messages) {
+      chatMessages.push({
+        role: m.role === 'assistant' ? 'assistant' : 'user',
+        content: String(m.text || m.content || ''),
+      });
+    }
+    if (userPrompt) {
+      chatMessages.push({ role: 'user', content: userPrompt });
+    }
+
+    const resp = await fetch(`${compat.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${compat.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: compat.model,
+        messages: chatMessages,
+        temperature: 0.45,
+        response_format: { type: 'json_object' },
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`${compat.provider} HTTP ${resp.status}: ${await resp.text()}`);
+    }
+    const data = await resp.json();
+    const content = data?.choices?.[0]?.message?.content || '{}';
+    const rawJson = extractJsonObject(content);
+    const parsed = zodSchema ? zodSchema.parse(rawJson) : rawJson;
+    return { engine: compat.model, provider: compat.provider, parsed };
+  }
+
+  const ai = await getGeminiClient();
+  if (!ai) return null;
+
+  const historyLines = messages.map((m) => `${m.role === 'assistant' ? 'Garix' : 'Customer'}: ${m.text || m.content}`);
+  const combinedInput = [systemPrompt, ...historyLines, userPrompt].filter(Boolean).join('\n\n');
+
+  const interaction = await ai.interactions.create({
+    model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+    input: combinedInput,
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema,
+    },
+  });
+  const rawJson = JSON.parse(interaction.output_text);
+  const parsed = zodSchema ? zodSchema.parse(rawJson) : rawJson;
+  return { engine: process.env.GEMINI_MODEL || 'gemini-3.8-flash', provider: 'gemini', parsed };
+}
+
 async function getGeminiClient() {
-  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  const apiKey = cleanEnvKey(process.env.GEMINI_API_KEY) || cleanEnvKey(process.env.GOOGLE_API_KEY);
   if (!apiKey) return null;
 
   if (cachedClient && cachedKey === apiKey) {
@@ -15,10 +157,6 @@ async function getGeminiClient() {
   cachedClient = new GoogleGenAI({ apiKey });
   cachedKey = apiKey;
   return cachedClient;
-}
-
-function getModelName() {
-  return process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 }
 
 const ExtractedMenuSchema = z.object({
@@ -241,9 +379,8 @@ function buildFallbackPairings(menuItems) {
 async function generateMenuUpsellPairings(menuItems, coOccurrenceSummary = []) {
   const active = menuItems.filter((m) => m.active);
   const validIds = new Set(active.map((m) => m.id));
-  const ai = await getGeminiClient();
 
-  if (!ai || active.length < 2) {
+  if (active.length < 2) {
     return {
       engine: 'smart-heuristic',
       pairings: buildFallbackPairings(active),
@@ -269,29 +406,30 @@ async function generateMenuUpsellPairings(menuItems, coOccurrenceSummary = []) {
     .filter(Boolean)
     .join('\n\n');
 
-  const interaction = await ai.interactions.create({
-    model: getModelName(),
-    input: prompt,
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
+  try {
+    const llmRes = await callStructuredLLM({
+      userPrompt: prompt,
       schema: PAIRINGS_JSON_SCHEMA,
-    },
-  });
-
-  const parsed = PairingsResponseSchema.parse(JSON.parse(interaction.output_text));
-  const sanitized = parsed.pairings
-    .filter((p) => validIds.has(p.source_item_id))
-    .map((p) => ({
-      source_item_id: p.source_item_id,
-      targets: p.targets
-        .filter((t) => validIds.has(t.item_id) && t.item_id !== p.source_item_id)
-        .slice(0, 2),
-    }));
+      zodSchema: PairingsResponseSchema,
+    });
+    if (llmRes?.parsed) {
+      const sanitized = llmRes.parsed.pairings
+        .filter((p) => validIds.has(p.source_item_id))
+        .map((p) => ({
+          source_item_id: p.source_item_id,
+          targets: p.targets
+            .filter((t) => validIds.has(t.item_id) && t.item_id !== p.source_item_id)
+            .slice(0, 2),
+        }));
+      return { engine: llmRes.engine, pairings: sanitized };
+    }
+  } catch (err) {
+    console.error('LLM upsell pairing error, using fallback:', err.message);
+  }
 
   return {
-    engine: getModelName(),
-    pairings: sanitized,
+    engine: 'smart-heuristic',
+    pairings: buildFallbackPairings(active),
   };
 }
 
@@ -370,11 +508,6 @@ function buildFallbackDigestNarrative({ cafeName, metrics }) {
 }
 
 async function generateDailyDigestNarrative({ cafeName, metrics }) {
-  const ai = await getGeminiClient();
-  if (!ai) {
-    return buildFallbackDigestNarrative({ cafeName, metrics });
-  }
-
   const prompt = [
     `You are the commercial growth advisor for "${cafeName}", a fast counter-pickup café.`,
     'Using ONLY the exact verified database metrics below (never invent numbers), generate a sharp daily owner digest and WhatsApp summary.',
@@ -382,24 +515,21 @@ async function generateDailyDigestNarrative({ cafeName, metrics }) {
   ].join('\n\n');
 
   try {
-    const interaction = await ai.interactions.create({
-      model: getModelName(),
-      input: prompt,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: DIGEST_JSON_SCHEMA,
-      },
+    const llmRes = await callStructuredLLM({
+      userPrompt: prompt,
+      schema: DIGEST_JSON_SCHEMA,
+      zodSchema: DigestNarrativeSchema,
     });
-    const parsed = DigestNarrativeSchema.parse(JSON.parse(interaction.output_text));
-    return {
-      engine: getModelName(),
-      ...parsed,
-    };
+    if (llmRes?.parsed) {
+      return {
+        engine: llmRes.engine,
+        ...llmRes.parsed,
+      };
+    }
   } catch (err) {
-    console.error('Gemini digest error, using deterministic fallback:', err.message);
-    return buildFallbackDigestNarrative({ cafeName, metrics });
+    console.error('LLM digest error, using deterministic fallback:', err.message);
   }
+  return buildFallbackDigestNarrative({ cafeName, metrics });
 }
 
 const RecommendSchema = z.object({
@@ -417,8 +547,8 @@ const RecommendSchema = z.object({
           .optional(),
       })
     )
-    .min(1)
-    .max(4),
+    .max(4)
+    .default([]),
 });
 
 const RECOMMEND_JSON_SCHEMA = {
@@ -566,15 +696,10 @@ function buildFallbackMoodRecommendations(query, menuItems) {
   };
 }
 
-async function recommendMenuByMood({ query, menuItems, cartItemIds = [] }) {
+async function recommendMenuByMood({ query, menuItems, cartItemIds = [], history = [] }) {
   const activeItems = (menuItems || []).filter((m) => m.active !== false);
   if (activeItems.length === 0) {
     return { engine: 'smart-concierge', reply: 'Menu is loading.', recommendations: [] };
-  }
-
-  const ai = await getGeminiClient();
-  if (!ai) {
-    return buildFallbackMoodRecommendations(query, activeItems);
   }
 
   const compactMenu = activeItems.map((m) => ({
@@ -587,43 +712,59 @@ async function recommendMenuByMood({ query, menuItems, cartItemIds = [] }) {
     is_veg: Boolean(m.is_veg),
   }));
 
-  const prompt = [
-    'You are Garix, the warm, concise AI Food & Coffee Concierge for Garix Brew & Bite.',
-    `Customer request: "${String(query || '').trim()}"`,
-    cartItemIds.length > 0 ? `Already in customer's bag (IDs): ${JSON.stringify(cartItemIds)}` : '',
-    'Pick 2 to 4 best-matching items STRICTLY from this active menu list (use exact item IDs, never invent items or prices):',
+  const cleanHistory = Array.isArray(history)
+    ? history
+        .slice(-8)
+        .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && String(h.text || '').trim())
+        .map((h) => ({ role: h.role, text: String(h.text).trim() }))
+    : [];
+
+  const systemPrompt = [
+    'You are Garix, a warm, witty, genuinely helpful AI Barista & Cafe Concierge for Garix Brew & Bite.',
+    'Talk like a real human café host having a live conversation—remember prior messages in the chat and adapt naturally (e.g., if they say "something cheaper" or "iced instead", refine based on earlier turns).',
+    'Menu catalog (ONLY reference items & exact prices from this list; NEVER invent items):',
     JSON.stringify(compactMenu),
-    'Write a warm, empathetic 1-sentence reply (under 18 words) and a crisp 6-12 word reason for each picked item.',
-    'If the user mentions dietary/brew tweaks (e.g. dairy-free/oat milk, less sweet/sugar, extra shot, light ice, extra crisp), set suggested_custom { primary, secondary } using standard cafe presets (Oat Milk, Almond Milk, Less Sugar, Extra Espresso Shot, Light Ice, Extra Crisp).',
+    cartItemIds.length > 0 ? `Customer currently has in bag (item IDs): ${JSON.stringify(cartItemIds)}` : '',
+    'Rules:',
+    '- Write a concise, conversational reply (1-2 short warm sentences, natural tone, no robotic boilerplate).',
+    '- Set recommendations to 1-3 matching items when suggesting or refining dishes; you may return [] if they are just saying hi, thanking you, or asking a pure question about an item already discussed.',
+    '- When the user asks for dietary/brew preferences (dairy-free/oat milk, almond milk, less sweet/no sugar, extra shot, light ice, extra crisp), set suggested_custom { primary, secondary }.',
   ]
     .filter(Boolean)
     .join('\n');
 
   try {
-    const interaction = await ai.interactions.create({
-      model: getModelName(),
-      input: prompt,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: RECOMMEND_JSON_SCHEMA,
-      },
+    const llmRes = await callStructuredLLM({
+      systemPrompt,
+      messages: cleanHistory,
+      userPrompt: String(query || '').trim(),
+      schema: RECOMMEND_JSON_SCHEMA,
+      zodSchema: RecommendSchema,
     });
-    const parsed = RecommendSchema.parse(JSON.parse(interaction.output_text));
-    const validIds = new Set(activeItems.map((m) => m.id));
-    const filtered = parsed.recommendations.filter((r) => validIds.has(r.item_id)).slice(0, 4);
-    if (filtered.length === 0) {
-      return buildFallbackMoodRecommendations(query, activeItems);
+    if (llmRes?.parsed) {
+      const validIds = new Set(activeItems.map((m) => m.id));
+      const filtered = (llmRes.parsed.recommendations || [])
+        .filter((r) => validIds.has(r.item_id))
+        .slice(0, 4);
+      return {
+        engine: llmRes.engine,
+        provider: llmRes.provider,
+        reply: llmRes.parsed.reply,
+        recommendations: filtered,
+      };
     }
-    return {
-      engine: getModelName(),
-      reply: parsed.reply,
-      recommendations: filtered,
-    };
   } catch (err) {
-    console.error('Gemini mood recommendation error, using fallback:', err.message);
-    return buildFallbackMoodRecommendations(query, activeItems);
+    console.error('LLM chat error, using context-aware fallback:', err.message);
   }
+
+  // Merge prior user turn context when running offline without an API key
+  const mergedUserQuery = [
+    ...cleanHistory.filter((h) => h.role === 'user').slice(-2).map((h) => h.text),
+    String(query || '').trim(),
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return buildFallbackMoodRecommendations(mergedUserQuery, activeItems);
 }
 
 const AutoWriteSchema = z.object({
@@ -670,25 +811,17 @@ async function autoWriteMenuItem({ name, category = 'Signature', price }) {
     fallback.description = `Artisan pressed ${cleanName.toLowerCase()} layered with herbs, melted cheese & signature sauce.`;
   }
 
-  const ai = await getGeminiClient();
-  if (!ai) return fallback;
-
   try {
-    const interaction = await ai.interactions.create({
-      model: getModelName(),
-      input: `Write an editorial, appetizing 1-sentence cafe menu description (10-16 words), realistic prep_minutes (2-10), and is_veg boolean for: "${cleanName}" in category "${cleanCat}"${price ? ` priced at ₹${price}` : ''}. Keep tone warm and modern like Starbucks Reserve / Nomad.`,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: AUTO_WRITE_JSON_SCHEMA,
-      },
+    const llmRes = await callStructuredLLM({
+      userPrompt: `Write an editorial, appetizing 1-sentence cafe menu description (10-16 words), realistic prep_minutes (2-10), and is_veg boolean for: "${cleanName}" in category "${cleanCat}"${price ? ` priced at ₹${price}` : ''}. Keep tone warm and modern.`,
+      schema: AUTO_WRITE_JSON_SCHEMA,
+      zodSchema: AutoWriteSchema,
     });
-    const parsed = AutoWriteSchema.parse(JSON.parse(interaction.output_text));
-    return { engine: getModelName(), ...parsed };
+    if (llmRes?.parsed) return { engine: llmRes.engine, ...llmRes.parsed };
   } catch (err) {
-    console.error('Gemini auto-write error, using fallback:', err.message);
-    return fallback;
+    console.error('LLM auto-write error, using fallback:', err.message);
   }
+  return fallback;
 }
 
 const ComboSchema = z.object({
@@ -758,9 +891,6 @@ async function generateSlowMoverCombos({ menuItems, salesCountById = {} }) {
     return { engine: 'smart-heuristic', combos };
   };
 
-  const ai = await getGeminiClient();
-  if (!ai) return buildFallbackCombos();
-
   const compact = active.map((m) => ({
     id: m.id,
     name: m.name,
@@ -770,35 +900,180 @@ async function generateSlowMoverCombos({ menuItems, salesCountById = {} }) {
   }));
 
   try {
-    const interaction = await ai.interactions.create({
-      model: getModelName(),
-      input: `You are optimizing cafe profit margins. Given recent 7-day unit sales, propose 2-3 high-margin combos pairing a high-volume bestseller (anchor_item_id) with a low-selling item (slow_item_id) at ~10% bundle discount:\n${JSON.stringify(compact)}`,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: COMBO_JSON_SCHEMA,
-      },
+    const llmRes = await callStructuredLLM({
+      userPrompt: `You are optimizing cafe profit margins. Given recent 7-day unit sales, propose 2-3 high-margin combos pairing a high-volume bestseller (anchor_item_id) with a low-selling item (slow_item_id) at ~10% bundle discount:\n${JSON.stringify(compact)}`,
+      schema: COMBO_JSON_SCHEMA,
+      zodSchema: ComboSchema,
     });
-    const parsed = ComboSchema.parse(JSON.parse(interaction.output_text));
-    const validIds = new Set(active.map((m) => m.id));
-    const filtered = parsed.combos.filter(
-      (c) => validIds.has(c.anchor_item_id) && validIds.has(c.slow_item_id) && c.anchor_item_id !== c.slow_item_id
-    );
-    if (filtered.length === 0) return buildFallbackCombos();
-    return { engine: getModelName(), combos: filtered };
+    if (llmRes?.parsed) {
+      const validIds = new Set(active.map((m) => m.id));
+      const filtered = llmRes.parsed.combos.filter(
+        (c) => validIds.has(c.anchor_item_id) && validIds.has(c.slow_item_id) && c.anchor_item_id !== c.slow_item_id
+      );
+      if (filtered.length > 0) return { engine: llmRes.engine, combos: filtered };
+    }
   } catch (err) {
-    console.error('Gemini combo suggester error, using fallback:', err.message);
-    return buildFallbackCombos();
+    console.error('LLM combo suggester error, using fallback:', err.message);
   }
+  return buildFallbackCombos();
+}
+
+const upsellBagCache = new Map();
+const UPSELL_CACHE_TTL_MS = 5 * 60 * 1000;
+
+function clearUpsellCache() {
+  upsellBagCache.clear();
+}
+
+const DynamicUpsellSchema = z.object({
+  suggestions: z
+    .array(
+      z.object({
+        item_id: z.number().int(),
+        pitch: z.string().min(1),
+      })
+    )
+    .max(2),
+});
+
+const DYNAMIC_UPSELL_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    suggestions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          item_id: { type: 'integer' },
+          pitch: { type: 'string' },
+        },
+        required: ['item_id', 'pitch'],
+      },
+    },
+  },
+  required: ['suggestions'],
+};
+
+async function generateDynamicCartUpsells({ cartItems = [], activeMenu = [] }) {
+  if (!cartItems.length || !activeMenu.length) return { engine: 'none', suggestions: [] };
+
+  const inCart = new Set(cartItems.map((c) => c.id));
+  const available = activeMenu.filter((m) => m.active !== false && !inCart.has(m.id));
+  if (available.length === 0) return { engine: 'none', suggestions: [] };
+
+  const cacheKey = [...inCart].sort((a, b) => a - b).join(',');
+  const cached = upsellBagCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < UPSELL_CACHE_TTL_MS) {
+    return cached.payload;
+  }
+
+  const byId = new Map(activeMenu.map((m) => [m.id, m]));
+
+  // Live AI bag-aware pairing when an AI provider key is configured
+  try {
+    const compactBag = cartItems.map((c) => ({ id: c.id, name: c.name, category: c.category, price: Number(c.price) }));
+    const compactCandidates = available.map((m) => ({
+      id: m.id,
+      name: m.name,
+      category: m.category,
+      price: Number(m.price),
+    }));
+
+    const llmRes = await callStructuredLLM({
+      systemPrompt:
+        'You are Garix AI increasing cafe counter average order value organically. Look at what is ALREADY in the customer bag and suggest exactly 2 complementary items NOT in the bag (e.g., if they have drinks, suggest flaky pastry/savory/dessert; if they have food, suggest signature coffee/iced drink). Write a specific 5-10 word pitch referencing their bag.',
+      userPrompt: `Current bag:\n${JSON.stringify(compactBag)}\n\nAvailable menu options:\n${JSON.stringify(compactCandidates)}`,
+      schema: DYNAMIC_UPSELL_JSON_SCHEMA,
+      zodSchema: DynamicUpsellSchema,
+    });
+
+    if (llmRes?.parsed?.suggestions?.length) {
+      const picks = llmRes.parsed.suggestions
+        .map((s) => {
+          const target = byId.get(s.item_id);
+          if (!target || inCart.has(target.id)) return null;
+          return {
+            id: target.id,
+            name: target.name,
+            category: target.category,
+            price: Number(target.price),
+            prep_minutes: Number(target.prep_minutes || 3),
+            is_veg: Boolean(target.is_veg),
+            pitch: s.pitch,
+          };
+        })
+        .filter(Boolean)
+        .slice(0, 2);
+
+      if (picks.length > 0) {
+        const payload = { engine: llmRes.engine, suggestions: picks };
+        upsellBagCache.set(cacheKey, { at: Date.now(), payload });
+        return payload;
+      }
+    }
+  } catch (err) {
+    console.error('Dynamic bag upsell AI error, falling back:', err.message);
+  }
+
+  // Fallback: stored upsell_targets or cross-category balancing
+  const fallbackMap = new Map();
+  for (const source of cartItems) {
+    const targets = Array.isArray(source.upsell_targets)
+      ? source.upsell_targets
+      : (() => {
+          try {
+            return JSON.parse(source.upsell_targets || '[]');
+          } catch {
+            return [];
+          }
+        })();
+    for (const t of targets) {
+      if (inCart.has(t.item_id) || fallbackMap.has(t.item_id)) continue;
+      const target = byId.get(t.item_id);
+      if (!target) continue;
+      fallbackMap.set(target.id, {
+        id: target.id,
+        name: target.name,
+        category: target.category,
+        price: Number(target.price),
+        prep_minutes: Number(target.prep_minutes || 3),
+        is_veg: Boolean(target.is_veg),
+        pitch: t.pitch || `Pairs naturally with ${source.name}`,
+      });
+    }
+  }
+  if (fallbackMap.size < 2) {
+    const bagCategories = new Set(cartItems.map((c) => c.category));
+    const crossCat = available.filter((m) => !bagCategories.has(m.category));
+    for (const m of [...crossCat, ...available]) {
+      if (fallbackMap.size >= 2) break;
+      if (fallbackMap.has(m.id)) continue;
+      fallbackMap.set(m.id, {
+        id: m.id,
+        name: m.name,
+        category: m.category,
+        price: Number(m.price),
+        prep_minutes: Number(m.prep_minutes || 3),
+        is_veg: Boolean(m.is_veg),
+        pitch: `Balances your ${cartItems[0].name} nicely`,
+      });
+    }
+  }
+  const payload = { engine: 'smart-pairing', suggestions: Array.from(fallbackMap.values()).slice(0, 2) };
+  upsellBagCache.set(cacheKey, { at: Date.now(), payload });
+  return payload;
 }
 
 module.exports = {
   getGeminiClient,
   getModelName,
+  getActiveAiInfo,
   extractMenuFromMediaOrText,
   generateMenuUpsellPairings,
   generateDailyDigestNarrative,
   recommendMenuByMood,
   autoWriteMenuItem,
   generateSlowMoverCombos,
+  generateDynamicCartUpsells,
+  clearUpsellCache,
 };

@@ -2,6 +2,27 @@ const express = require('express');
 const router = express.Router();
 const db = require('../config/db');
 const { predictQueueEta } = require('../services/etaService');
+const { generateMenuUpsellPairings, clearUpsellCache } = require('../services/aiService');
+
+function triggerBackgroundUpsellRefresh() {
+  clearUpsellCache();
+  setImmediate(async () => {
+    try {
+      const { rows } = await db.query(
+        'SELECT id, name, category, price, active FROM menu_items ORDER BY id ASC'
+      );
+      const { pairings } = await generateMenuUpsellPairings(rows, []);
+      for (const p of pairings) {
+        await db.query('UPDATE menu_items SET upsell_targets = $1 WHERE id = $2', [
+          JSON.stringify(p.targets),
+          p.source_item_id,
+        ]);
+      }
+    } catch (err) {
+      console.error('Background upsell refresh skipped:', err.message);
+    }
+  });
+}
 
 function safeParseJson(str, fallback = []) {
   try {
@@ -100,6 +121,7 @@ router.post('/', async (req, res) => {
       ]
     );
     const created = rows[0];
+    triggerBackgroundUpsellRefresh();
     res.status(201).json({
       ...created,
       price: Number(created.price),
@@ -147,6 +169,7 @@ router.post('/bulk', async (req, res) => {
       return results;
     });
 
+    triggerBackgroundUpsellRefresh();
     res.status(201).json({ importedCount: inserted.length, items: inserted });
   } catch (err) {
     console.error('Error bulk importing menu items:', err);

@@ -39,6 +39,15 @@ interface AiPick {
   suggested_custom?: { primary?: string; secondary?: string };
 }
 
+const CHAT_SESSION_KEY = 'garix_ai_session_chat_v1';
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  picks?: AiPick[];
+}
+
 export function BottomDockNav({
   activeCategoryId,
   reduceMotion,
@@ -65,14 +74,37 @@ export function BottomDockNav({
     handleReorderItems,
   } = useMenuStore();
 
-  // AI chat internal state
+  // Multi-turn AI chat internal state (persisted per browser session only)
   const [query, setQuery] = useState('');
-  const [submittedPrompt, setSubmittedPrompt] = useState<string | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => {
+    try {
+      const parsed = JSON.parse(sessionStorage.getItem(CHAT_SESSION_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
-  const [aiReply, setAiReply] = useState<string | null>(null);
-  const [aiPicks, setAiPicks] = useState<AiPick[]>([]);
   const aiInputRef = useRef<HTMLInputElement>(null);
+  const chatFeedRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(CHAT_SESSION_KEY, JSON.stringify(chatMessages.slice(-20)));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [chatMessages]);
+
+  useEffect(() => {
+    if (activeDockTab === 'ai' && chatFeedRef.current) {
+      chatFeedRef.current.scrollTo({
+        top: chatFeedRef.current.scrollHeight,
+        behavior: reduceMotion ? 'auto' : 'smooth',
+      });
+    }
+  }, [chatMessages.length, aiLoading, activeDockTab, reduceMotion]);
 
   const moodChips = useMemo(() => getTimeAwareMoodChips(), []);
 
@@ -96,13 +128,24 @@ export function BottomDockNav({
     const text = (customPrompt ?? query).trim();
     if (!text) return;
 
-    setSubmittedPrompt(text);
+    const historyForRequest = chatMessages.slice(-8).map((m) => ({ role: m.role, text: m.text }));
+    const userMsg: ChatMessage = {
+      id: `u_${Date.now()}`,
+      role: 'user',
+      text,
+    };
+
+    setChatMessages((prev) => [...prev, userMsg]);
     setQuery('');
     setAiLoading(true);
     setAiError(null);
     try {
       const cartItemIds = Object.keys(cart).map((id) => Number(id));
-      const res = await aiRecommendMenu({ query: text, cartItemIds });
+      const res = await aiRecommendMenu({
+        query: text,
+        cartItemIds,
+        history: historyForRequest,
+      });
       const resolved: AiPick[] = (res?.recommendations || [])
         .map((rec: { item_id: number; reason: string; suggested_custom?: { primary?: string; secondary?: string } }) => {
           const matchedItem = menuItems.find((m) => Number(m.id) === Number(rec.item_id));
@@ -115,8 +158,13 @@ export function BottomDockNav({
         })
         .filter(Boolean) as AiPick[];
 
-      setAiReply(res?.reply || 'Picked just for your mood.');
-      setAiPicks(resolved);
+      const assistantMsg: ChatMessage = {
+        id: `a_${Date.now()}`,
+        role: 'assistant',
+        text: res?.reply || 'Here are my picks for you!',
+        picks: resolved,
+      };
+      setChatMessages((prev) => [...prev, assistantMsg]);
     } catch {
       setAiError('Could not reach Garix AI right now. Try typing an item name.');
     } finally {
@@ -165,14 +213,17 @@ export function BottomDockNav({
   }, [menuItems, query]);
 
   const clearAiState = () => {
-    setSubmittedPrompt(null);
-    setAiReply(null);
-    setAiPicks([]);
+    setChatMessages([]);
     setAiError(null);
+    try {
+      sessionStorage.removeItem(CHAT_SESSION_KEY);
+    } catch {
+      // Ignore storage error
+    }
   };
 
   const trimmedQuery = query.trim();
-  const showingAiView = Boolean(aiReply || aiLoading || aiError);
+  const showingAiView = chatMessages.length > 0 || aiLoading || Boolean(aiError);
 
   const handleSelectCategoryCard = (cat: CategoryGroup) => {
     setActiveDockTab(null);
@@ -402,18 +453,29 @@ export function BottomDockNav({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveDockTab(null)}
-                  className="w-8 h-8 rounded-full bg-[#EFE2D5] hover:bg-[#E4D1BE] text-[#56321F] flex items-center justify-center shrink-0 transition"
-                  aria-label="Close Garix AI chat"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {chatMessages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={clearAiState}
+                      className="px-2.5 py-1 rounded-full bg-[#FAF3EC] hover:bg-[#EFE2D5] border border-[#E5D3C0] text-[10px] font-mono uppercase tracking-[0.1em] text-[#56321F] transition"
+                    >
+                      New chat
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveDockTab(null)}
+                    className="w-8 h-8 rounded-full bg-[#EFE2D5] hover:bg-[#E4D1BE] text-[#56321F] flex items-center justify-center transition"
+                    aria-label="Close Garix AI chat"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
 
               {/* Chat Feed / Matches */}
-              <div className="flex-1 overflow-y-auto hide-scrollbar p-4 space-y-3">
+              <div ref={chatFeedRef} className="flex-1 overflow-y-auto hide-scrollbar p-4 space-y-3">
                 {!trimmedQuery && !showingAiView ? (
                   <div className="space-y-4 py-1">
                     <div className="flex items-start gap-2.5 max-w-[92%]">
@@ -426,7 +488,7 @@ export function BottomDockNav({
                           <span className="italic text-[#9E532E]">
                             &ldquo;something warm &amp; comforting after a busy day&rdquo;
                           </span>{' '}
-                          — and I&rsquo;ll pick the best matches from our counter.
+                          — and we can chat through the best picks.
                         </p>
                       </div>
                     </div>
@@ -449,112 +511,112 @@ export function BottomDockNav({
                       </div>
                     </div>
                   </div>
-                ) : showingAiView ? (
+                ) : !trimmedQuery && showingAiView ? (
+                  /* Multi-Turn Conversation Thread View (session-persisted) */
                   <div className="space-y-3">
-                    {submittedPrompt && (
-                      <div className="flex justify-end">
-                        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#2C1A11] text-white px-3.5 py-2.5 text-xs sm:text-sm shadow-sm">
-                          {submittedPrompt}
+                    {chatMessages.map((msg) =>
+                      msg.role === 'user' ? (
+                        <div key={msg.id} className="flex justify-end">
+                          <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#2C1A11] text-white px-3.5 py-2.5 text-xs sm:text-sm shadow-sm">
+                            {msg.text}
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div key={msg.id} className="space-y-2">
+                          <div className="flex items-start gap-2.5">
+                            <span className="w-7 h-7 rounded-full bg-white border border-[#E5D3C0] text-[#2C1A11] flex items-center justify-center shrink-0 mt-0.5">
+                              <GarixAiMark className="w-4 h-4" sparkleClassName="w-2 h-2" />
+                            </span>
+                            <div className="flex-1 rounded-2xl rounded-tl-sm bg-[#EFE2D5] border border-[#E3CCB6] px-3.5 py-2.5">
+                              <p className="text-xs sm:text-sm font-medium text-[#2C1A11] leading-relaxed">
+                                {msg.text}
+                              </p>
+                            </div>
+                          </div>
+
+                          {msg.picks && msg.picks.length > 0 && (
+                            <div className="space-y-2 pl-1">
+                              {msg.picks.map(({ item, reason, suggested_custom }) => {
+                                const qty = cart[item.id]?.qty || 0;
+                                const customBadge = [suggested_custom?.primary, suggested_custom?.secondary]
+                                  .filter(Boolean)
+                                  .join(' · ');
+                                return (
+                                  <div
+                                    key={item.id}
+                                    className="rounded-2xl bg-white border border-[#E8D8C8] p-2.5 flex items-center justify-between gap-3 shadow-sm"
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setActiveDockTab(null);
+                                        onSelectProduct(item);
+                                      }}
+                                      className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                                    >
+                                      <div className="w-14 h-14 rounded-xl overflow-hidden bg-[#EFE2D5] shrink-0">
+                                        <CafeItemPhoto item={item} />
+                                      </div>
+                                      <div className="min-w-0 flex-1">
+                                        <p className="font-display font-bold text-sm text-[#2C1A11] truncate flex items-center gap-1">
+                                          <span className="truncate">{item.name}</span>
+                                          <ArrowUpRight className="w-3.5 h-3.5 text-[#9E532E] shrink-0" />
+                                        </p>
+                                        <p className="text-[11px] text-[#9E532E] font-medium line-clamp-1 mt-0.5">
+                                          {reason}
+                                        </p>
+                                        {customBadge && (
+                                          <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-[#FBF2E8] border border-[#E5D3C0] text-[10px] font-mono text-[#56321F]">
+                                            Auto-pref: {customBadge}
+                                          </span>
+                                        )}
+                                        <p className="text-[11px] font-mono text-[#7D6657] mt-0.5">
+                                          {item.category} · ₹{Number(item.price).toFixed(0)}
+                                        </p>
+                                      </div>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => addItem(item, suggested_custom)}
+                                      className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition active:scale-90 ${
+                                        qty > 0
+                                          ? 'bg-[#2C1A11] text-white'
+                                          : 'bg-[#9E532E] hover:bg-[#864423] text-white'
+                                      }`}
+                                      aria-label={`Add ${item.name} to bag`}
+                                    >
+                                      {qty > 0 ? (
+                                        <Check className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Plus className="w-3.5 h-3.5" />
+                                      )}
+                                      <span>{qty > 0 ? `In Bag (${qty})` : 'Add'}</span>
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )
                     )}
 
-                    {aiLoading ? (
+                    {aiLoading && (
                       <div className="flex items-start gap-2.5">
                         <span className="w-7 h-7 rounded-full bg-white border border-[#E5D3C0] text-[#9E532E] flex items-center justify-center shrink-0">
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         </span>
                         <div className="rounded-2xl rounded-tl-sm bg-[#EFE2D5] border border-[#E3CCB6] px-3.5 py-2.5 text-xs text-[#2C1A11]">
-                          Garix is picking for your mood…
+                          Garix is thinking…
                         </div>
                       </div>
-                    ) : aiError ? (
+                    )}
+
+                    {aiError && (
                       <div className="rounded-2xl bg-red-50 border border-red-200 p-3.5 text-center space-y-1">
                         <p className="text-xs font-medium text-red-700">{aiError}</p>
                       </div>
-                    ) : (
-                      <>
-                        <div className="flex items-start gap-2.5">
-                          <span className="w-7 h-7 rounded-full bg-white border border-[#E5D3C0] text-[#2C1A11] flex items-center justify-center shrink-0 mt-0.5">
-                            <GarixAiMark className="w-4 h-4" sparkleClassName="w-2 h-2" />
-                          </span>
-                          <div className="flex-1 rounded-2xl rounded-tl-sm bg-[#EFE2D5] border border-[#E3CCB6] px-3.5 py-2.5 flex items-start justify-between gap-2">
-                            <p className="text-xs sm:text-sm font-medium text-[#2C1A11] leading-relaxed">
-                              {aiReply}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={clearAiState}
-                              className="text-[10px] font-mono uppercase tracking-[0.1em] text-[#7D6657] hover:text-[#2C1A11] shrink-0"
-                            >
-                              New chat
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="space-y-2 pl-1">
-                          {aiPicks.map(({ item, reason, suggested_custom }) => {
-                            const qty = cart[item.id]?.qty || 0;
-                            const customBadge = [suggested_custom?.primary, suggested_custom?.secondary]
-                              .filter(Boolean)
-                              .join(' · ');
-                            return (
-                              <div
-                                key={item.id}
-                                className="rounded-2xl bg-white border border-[#E8D8C8] p-2.5 flex items-center justify-between gap-3 shadow-sm"
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveDockTab(null);
-                                    onSelectProduct(item);
-                                  }}
-                                  className="flex items-center gap-3 min-w-0 flex-1 text-left"
-                                >
-                                  <div className="w-14 h-14 rounded-xl overflow-hidden bg-[#EFE2D5] shrink-0">
-                                    <CafeItemPhoto item={item} />
-                                  </div>
-                                  <div className="min-w-0 flex-1">
-                                    <p className="font-display font-bold text-sm text-[#2C1A11] truncate flex items-center gap-1">
-                                      <span className="truncate">{item.name}</span>
-                                      <ArrowUpRight className="w-3.5 h-3.5 text-[#9E532E] shrink-0" />
-                                    </p>
-                                    <p className="text-[11px] text-[#9E532E] font-medium line-clamp-1 mt-0.5">
-                                      {reason}
-                                    </p>
-                                    {customBadge && (
-                                      <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-[#FBF2E8] border border-[#E5D3C0] text-[10px] font-mono text-[#56321F]">
-                                        Auto-pref: {customBadge}
-                                      </span>
-                                    )}
-                                    <p className="text-[11px] font-mono text-[#7D6657] mt-0.5">
-                                      {item.category} · ₹{Number(item.price).toFixed(0)}
-                                    </p>
-                                  </div>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => addItem(item, suggested_custom)}
-                                  className={`h-8 px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition active:scale-90 ${
-                                    qty > 0
-                                      ? 'bg-[#2C1A11] text-white'
-                                      : 'bg-[#9E532E] hover:bg-[#864423] text-white'
-                                  }`}
-                                  aria-label={`Add ${item.name} to bag`}
-                                >
-                                  {qty > 0 ? (
-                                    <Check className="w-3.5 h-3.5" />
-                                  ) : (
-                                    <Plus className="w-3.5 h-3.5" />
-                                  )}
-                                  <span>{qty > 0 ? `In Bag (${qty})` : 'Add'}</span>
-                                </button>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </>
                     )}
                   </div>
                 ) : (

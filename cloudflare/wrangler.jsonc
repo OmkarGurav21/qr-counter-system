@@ -21,6 +21,9 @@
       "database_id": "106a9045-7955-44a4-85f5-a98c948c84a0"
     }
   ],
+  "ai": {
+    "binding": "AI"
+  },
   "durable_objects": {
     "bindings": [
       {

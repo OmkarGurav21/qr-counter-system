@@ -404,6 +404,209 @@ async function dispatchWhatsApp(env, { orderId = null, recipient, messageType, b
   return inserted;
 }
 
+function extractJsonObject(rawText = '') {
+  const cleaned = String(rawText || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1));
+    }
+    throw new Error('Invalid JSON from LLM');
+  }
+}
+
+function getWorkerAiInfo(env) {
+  if (env.GROQ_API_KEY) {
+    return { configured: true, provider: 'groq', model: env.LLM_MODEL || 'llama-3.3-70b-versatile' };
+  }
+  if (env.OPENROUTER_API_KEY) {
+    return {
+      configured: true,
+      provider: 'openrouter',
+      model: env.LLM_MODEL || 'meta-llama/llama-3.3-70b-instruct:free',
+    };
+  }
+  if (env.LLM_API_KEY) {
+    return { configured: true, provider: 'openai-compat', model: env.LLM_MODEL || 'llama-3.3-70b-versatile' };
+  }
+  if (env.GEMINI_API_KEY) {
+    return { configured: true, provider: 'gemini', model: env.GEMINI_MODEL || 'gemini-3.8-flash' };
+  }
+  if (env.AI) {
+    return {
+      configured: true,
+      provider: 'workers-ai',
+      model: env.WORKERS_AI_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+    };
+  }
+  return { configured: false, provider: 'fallback', model: 'smart-heuristic' };
+}
+
+async function callStructuredWorkerAI(env, { systemPrompt = '', userPrompt = '', messages = [], schema }) {
+  // 1. Open-Source OpenAI-compatible provider (Groq / OpenRouter / custom)
+  const compatKey = env.GROQ_API_KEY || env.OPENROUTER_API_KEY || env.LLM_API_KEY;
+  if (compatKey) {
+    const baseUrl = (
+      env.LLM_BASE_URL ||
+      (env.GROQ_API_KEY
+        ? 'https://api.groq.com/openai/v1'
+        : env.OPENROUTER_API_KEY
+        ? 'https://openrouter.ai/api/v1'
+        : 'https://api.groq.com/openai/v1')
+    ).replace(/\/$/, '');
+    const model =
+      env.LLM_MODEL ||
+      (env.GROQ_API_KEY ? 'llama-3.3-70b-versatile' : 'meta-llama/llama-3.3-70b-instruct:free');
+    const chatMessages = [];
+    if (systemPrompt) {
+      chatMessages.push({
+        role: 'system',
+        content: `${systemPrompt}\nRespond ONLY with valid raw JSON matching this schema:\n${JSON.stringify(schema)}`,
+      });
+    }
+    for (const m of messages) {
+      chatMessages.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text || m.content || '') });
+    }
+    if (userPrompt) chatMessages.push({ role: 'user', content: userPrompt });
+
+    const resp = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${compatKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        messages: chatMessages,
+        temperature: 0.45,
+        response_format: { type: 'json_object' },
+      }),
+    });
+    if (!resp.ok) throw new Error(`OpenAI-compat HTTP ${resp.status}: ${await resp.text()}`);
+    const data = await resp.json();
+    const content = data?.choices?.[0]?.message?.content || '{}';
+    return { model, parsed: extractJsonObject(content) };
+  }
+
+  // 2. Google Gemini
+  if (env.GEMINI_API_KEY) {
+    const historyLines = messages.map((m) => `${m.role === 'assistant' ? 'Garix' : 'Customer'}: ${m.text || m.content}`);
+    const combinedInput = [systemPrompt, ...historyLines, userPrompt].filter(Boolean).join('\n\n');
+    return callGeminiStructured(env, { input: combinedInput, schema });
+  }
+
+  // 3. Built-in Cloudflare Workers AI (Open-Source Llama — zero external API keys needed!)
+  if (env.AI) {
+    const cfModel = env.WORKERS_AI_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+    const chatMessages = [
+      {
+        role: 'system',
+        content: `${systemPrompt || 'You are a helpful cafe assistant.'}\nRespond ONLY with valid JSON (no markdown, no commentary) matching this schema:\n${JSON.stringify(schema)}`,
+      },
+      ...messages.map((m) => ({
+        role: m.role === 'assistant' ? 'assistant' : 'user',
+        content: String(m.text || m.content || ''),
+      })),
+      ...(userPrompt ? [{ role: 'user', content: userPrompt }] : []),
+    ];
+    let aiResp;
+    try {
+      aiResp = await env.AI.run(cfModel, {
+        messages: chatMessages,
+        temperature: 0.45,
+        max_tokens: 900,
+        response_format: schema
+          ? { type: 'json_schema', json_schema: schema }
+          : { type: 'json_object' },
+      });
+    } catch (schemaErr) {
+      console.warn('Workers AI json_schema fallback to plain prompt:', schemaErr?.message || schemaErr);
+      aiResp = await env.AI.run(cfModel, {
+        messages: chatMessages,
+        temperature: 0.45,
+        max_tokens: 900,
+      });
+    }
+    if (aiResp && typeof aiResp.response === 'object' && aiResp.response !== null) {
+      return { model: cfModel, parsed: aiResp.response };
+    }
+    const rawText = typeof aiResp?.response === 'string' ? aiResp.response : JSON.stringify(aiResp?.response || aiResp || '{}');
+    try {
+      return { model: cfModel, parsed: extractJsonObject(rawText) };
+    } catch (parseErr) {
+      console.error('Workers AI invalid JSON rawText:', rawText.slice(0, 400));
+      throw parseErr;
+    }
+  }
+
+  return null;
+}
+
+const workerBagUpsellCache = new Map();
+
+async function refreshWorkerUpsellTargets(env) {
+  workerBagUpsellCache.clear();
+  const { results: menuItems } = await env.DB.prepare(
+    'SELECT id, name, category, price, active FROM menu_items WHERE active = 1 ORDER BY id ASC'
+  ).all();
+  if (!menuItems || menuItems.length < 2) return;
+  let pairings = buildFallbackPairings(menuItems);
+  try {
+    const validIds = new Set(menuItems.map((m) => m.id));
+    const res = await callStructuredWorkerAI(env, {
+      userPrompt: `Optimize cart upsells for a fast counter-pickup cafe. Recommend 1-2 complementary add-on IDs from this menu list (never self):\n${JSON.stringify(menuItems)}`,
+      schema: {
+        type: 'object',
+        properties: {
+          pairings: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                source_item_id: { type: 'integer' },
+                targets: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: { item_id: { type: 'integer' }, pitch: { type: 'string' } },
+                    required: ['item_id', 'pitch'],
+                  },
+                },
+              },
+              required: ['source_item_id', 'targets'],
+            },
+          },
+        },
+        required: ['pairings'],
+      },
+    });
+    if (res?.parsed?.pairings) {
+      pairings = res.parsed.pairings
+        .filter((p) => validIds.has(p.source_item_id))
+        .map((p) => ({
+          source_item_id: p.source_item_id,
+          targets: (p.targets || []).filter((t) => validIds.has(t.item_id) && t.item_id !== p.source_item_id).slice(0, 2),
+        }));
+    }
+  } catch {
+    // Keep heuristic fallback pairings
+  }
+  if (pairings.length > 0) {
+    await env.DB.batch(
+      pairings.map((p) =>
+        env.DB.prepare('UPDATE menu_items SET upsell_targets = ? WHERE id = ?').bind(
+          JSON.stringify(p.targets),
+          p.source_item_id
+        )
+      )
+    );
+  }
+}
+
 async function callGeminiStructured(env, { input, schema }) {
   if (!env.GEMINI_API_KEY) return null;
   const model = env.GEMINI_MODEL || 'gemini-3.8-flash';
@@ -755,6 +958,11 @@ async function handleApi(request, url, env, ctx) {
         is_veg ? 1 : 0
       )
       .first();
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(refreshWorkerUpsellTargets(env).catch(() => {}));
+    } else {
+      workerBagUpsellCache.clear();
+    }
     return jsonResponse(normalizeMenuRow(created), 201);
   }
 
@@ -780,6 +988,11 @@ async function handleApi(request, url, env, ctx) {
         )
         .first();
       inserted.push(normalizeMenuRow(row));
+    }
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(refreshWorkerUpsellTargets(env).catch(() => {}));
+    } else {
+      workerBagUpsellCache.clear();
     }
     return jsonResponse({ importedCount: inserted.length, items: inserted }, 201);
   }
@@ -841,8 +1054,75 @@ async function handleApi(request, url, env, ctx) {
     ).all();
     const byId = new Map(activeMenu.map((m) => [m.id, m]));
     const inCart = new Set(cartItemIds);
-    const candidates = new Map();
+    const available = activeMenu.filter((m) => !inCart.has(m.id));
+    if (available.length === 0) return jsonResponse({ suggestions: [] });
 
+    const cacheKey = [...inCart].sort((a, b) => a - b).join(',');
+    const cached = workerBagUpsellCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < 5 * 60 * 1000) {
+      return jsonResponse(cached.payload);
+    }
+
+    const cartItems = cartItemIds.map((id) => byId.get(id)).filter(Boolean);
+    try {
+      const compactBag = cartItems.map((c) => ({ id: c.id, name: c.name, category: c.category, price: Number(c.price) }));
+      const compactCandidates = available.map((m) => ({
+        id: m.id,
+        name: m.name,
+        category: m.category,
+        price: Number(m.price),
+      }));
+      const res = await callStructuredWorkerAI(env, {
+        systemPrompt:
+          'You are Garix AI increasing cafe counter average order value organically. Look at what is ALREADY in the customer bag and suggest exactly 2 complementary items NOT in the bag (e.g., if they have drinks, suggest flaky pastry/savory/dessert; if they have food, suggest coffee/iced drink). Write a specific 5-10 word pitch referencing their bag.',
+        userPrompt: `Current bag:\n${JSON.stringify(compactBag)}\n\nAvailable menu options:\n${JSON.stringify(compactCandidates)}`,
+        schema: {
+          type: 'object',
+          properties: {
+            suggestions: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  item_id: { type: 'integer' },
+                  pitch: { type: 'string' },
+                },
+                required: ['item_id', 'pitch'],
+              },
+            },
+          },
+          required: ['suggestions'],
+        },
+      });
+      if (res?.parsed?.suggestions?.length) {
+        const picks = res.parsed.suggestions
+          .map((s) => {
+            const target = byId.get(s.item_id);
+            if (!target || inCart.has(target.id)) return null;
+            return {
+              id: target.id,
+              name: target.name,
+              category: target.category,
+              price: Number(target.price),
+              prep_minutes: Number(target.prep_minutes || 3),
+              is_veg: Boolean(target.is_veg),
+              pitch: s.pitch,
+            };
+          })
+          .filter(Boolean)
+          .slice(0, 2);
+        if (picks.length > 0) {
+          const payload = { engine: res.model, suggestions: picks };
+          workerBagUpsellCache.set(cacheKey, { at: Date.now(), payload });
+          return jsonResponse(payload);
+        }
+      }
+    } catch (err) {
+      console.error('Worker AI /api/orders/upsells error:', err?.message || err);
+      // Fallback to stored pairings / cross-category balancing
+    }
+
+    const candidates = new Map();
     for (const cid of cartItemIds) {
       const source = byId.get(cid);
       if (!source) continue;
@@ -861,7 +1141,26 @@ async function handleApi(request, url, env, ctx) {
         });
       }
     }
-    return jsonResponse({ suggestions: Array.from(candidates.values()).slice(0, 2) });
+    if (candidates.size < 2 && cartItems.length > 0) {
+      const bagCats = new Set(cartItems.map((c) => c.category));
+      const crossCat = available.filter((m) => !bagCats.has(m.category));
+      for (const m of [...crossCat, ...available]) {
+        if (candidates.size >= 2) break;
+        if (candidates.has(m.id)) continue;
+        candidates.set(m.id, {
+          id: m.id,
+          name: m.name,
+          category: m.category,
+          price: Number(m.price),
+          prep_minutes: Number(m.prep_minutes || 3),
+          is_veg: Boolean(m.is_veg),
+          pitch: `Balances your ${cartItems[0].name} nicely`,
+        });
+      }
+    }
+    const payload = { engine: 'smart-pairing', suggestions: Array.from(candidates.values()).slice(0, 2) };
+    workerBagUpsellCache.set(cacheKey, { at: Date.now(), payload });
+    return jsonResponse(payload);
   }
 
   if (pathname === '/api/orders/whatsapp-logs' && method === 'GET') {
@@ -1350,9 +1649,11 @@ async function handleApi(request, url, env, ctx) {
 
   // AI ROUTES
   if (pathname === '/api/ai/status' && method === 'GET') {
+    const aiInfo = getWorkerAiInfo(env);
     return jsonResponse({
-      geminiConfigured: Boolean(env.GEMINI_API_KEY),
-      model: env.GEMINI_MODEL || 'gemini-3.8-flash',
+      geminiConfigured: aiInfo.configured,
+      provider: aiInfo.provider,
+      model: aiInfo.model,
       paymentMode: getPaymentMode(env),
       whatsappMode: getWhatsAppMode(env),
       ownerWhatsAppConfigured: Boolean(env.OWNER_WHATSAPP_NUMBER),
@@ -1434,65 +1735,16 @@ async function handleApi(request, url, env, ctx) {
   }
 
   if (pathname === '/api/ai/generate-upsells' && method === 'POST') {
+    await refreshWorkerUpsellTargets(env);
     const { results: menuItems } = await env.DB.prepare(
-      'SELECT id, name, category, price, active FROM menu_items WHERE active = 1 ORDER BY id ASC'
+      'SELECT id, upsell_targets FROM menu_items WHERE active = 1 ORDER BY id ASC'
     ).all();
-
-    let engine = 'smart-heuristic';
-    let pairings = buildFallbackPairings(menuItems);
-
-    if (env.GEMINI_API_KEY && menuItems.length >= 2) {
-      const validIds = new Set(menuItems.map((m) => m.id));
-      const res = await callGeminiStructured(env, {
-        input: `Optimize cart upsells for a fast counter-pickup Indian cafe. Recommend 1-2 complementary add-on IDs from this menu list (never self):\n${JSON.stringify(menuItems)}`,
-        schema: {
-          type: 'object',
-          properties: {
-            pairings: {
-              type: 'array',
-              items: {
-                type: 'object',
-                properties: {
-                  source_item_id: { type: 'integer' },
-                  targets: {
-                    type: 'array',
-                    items: {
-                      type: 'object',
-                      properties: { item_id: { type: 'integer' }, pitch: { type: 'string' } },
-                      required: ['item_id', 'pitch'],
-                    },
-                  },
-                },
-                required: ['source_item_id', 'targets'],
-              },
-            },
-          },
-          required: ['pairings'],
-        },
-      });
-      if (res?.parsed?.pairings) {
-        engine = res.model;
-        pairings = res.parsed.pairings
-          .filter((p) => validIds.has(p.source_item_id))
-          .map((p) => ({
-            source_item_id: p.source_item_id,
-            targets: (p.targets || []).filter((t) => validIds.has(t.item_id) && t.item_id !== p.source_item_id).slice(0, 2),
-          }));
-      }
-    }
-
-    if (pairings.length > 0) {
-      await env.DB.batch(
-        pairings.map((p) =>
-          env.DB.prepare('UPDATE menu_items SET upsell_targets = ? WHERE id = ?').bind(
-            JSON.stringify(p.targets),
-            p.source_item_id
-          )
-        )
-      );
-    }
-
-    return jsonResponse({ engine, updatedCount: pairings.length, pairings });
+    const aiInfo = getWorkerAiInfo(env);
+    return jsonResponse({
+      engine: aiInfo.model,
+      updatedCount: menuItems?.length || 0,
+      pairings: (menuItems || []).map((m) => ({ source_item_id: m.id, targets: safeParseJson(m.upsell_targets, []) })),
+    });
   }
 
   if (pathname === '/api/ai/daily-digest' && method === 'GET') {
@@ -1504,25 +1756,23 @@ async function handleApi(request, url, env, ctx) {
     const cafeName = settings?.cafe_name || 'Garix Brew & Bite';
 
     let narrative = buildFallbackDigestNarrative(cafeName, metrics);
-    if (env.GEMINI_API_KEY) {
-      try {
-        const res = await callGeminiStructured(env, {
-          input: `You are the commercial growth advisor for "${cafeName}". Using ONLY these exact metrics, write a daily owner digest:\n${JSON.stringify(metrics)}`,
-          schema: {
-            type: 'object',
-            properties: {
-              headline: { type: 'string' },
-              insights: { type: 'array', items: { type: 'string' } },
-              promo_idea: { type: 'string' },
-              whatsapp_summary: { type: 'string' },
-            },
-            required: ['headline', 'insights', 'promo_idea', 'whatsapp_summary'],
+    try {
+      const res = await callStructuredWorkerAI(env, {
+        userPrompt: `You are the commercial growth advisor for "${cafeName}". Using ONLY these exact metrics, write a daily owner digest:\n${JSON.stringify(metrics)}`,
+        schema: {
+          type: 'object',
+          properties: {
+            headline: { type: 'string' },
+            insights: { type: 'array', items: { type: 'string' } },
+            promo_idea: { type: 'string' },
+            whatsapp_summary: { type: 'string' },
           },
-        });
-        if (res?.parsed) narrative = { engine: res.model, ...res.parsed };
-      } catch {
-        // Fallback already populated
-      }
+          required: ['headline', 'insights', 'promo_idea', 'whatsapp_summary'],
+        },
+      });
+      if (res?.parsed) narrative = { engine: res.model, ...res.parsed };
+    } catch {
+      // Fallback already populated
     }
 
     await env.DB.prepare('INSERT INTO daily_digests (digest_date, summary_json, whatsapp_text) VALUES (?, ?, ?)')
@@ -1557,6 +1807,12 @@ async function handleApi(request, url, env, ctx) {
     const body = await request.json().catch(() => ({}));
     const query = String(body?.query || '').trim();
     const cartItemIds = Array.isArray(body?.cartItemIds) ? body.cartItemIds : [];
+    const history = Array.isArray(body?.history)
+      ? body.history
+          .slice(-8)
+          .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && String(h.text || '').trim())
+          .map((h) => ({ role: h.role, text: String(h.text).trim() }))
+      : [];
 
     if (!query) {
       return jsonResponse({ error: 'Tell us what you are in the mood for.' }, 400);
@@ -1576,21 +1832,25 @@ async function handleApi(request, url, env, ctx) {
       is_veg: Boolean(m.is_veg),
     }));
 
-    if (env.GEMINI_API_KEY && activeItems.length > 0) {
+    if (activeItems.length > 0) {
       try {
         const validIds = new Set(activeItems.map((m) => m.id));
-        const res = await callGeminiStructured(env, {
-          input: [
-            'You are Garix, the warm, concise AI Food & Coffee Concierge for Garix Brew & Bite.',
-            `Customer request: "${query}"`,
-            cartItemIds.length > 0 ? `Already in customer's bag (IDs): ${JSON.stringify(cartItemIds)}` : '',
-            'Pick 2 to 4 best-matching items STRICTLY from this active menu list (use exact item IDs, never invent items or prices):',
+        const res = await callStructuredWorkerAI(env, {
+          systemPrompt: [
+            'You are Garix, a warm, witty, genuinely helpful AI Barista & Cafe Concierge for Garix Brew & Bite.',
+            'Talk like a real human café host having a live conversation—remember prior messages in the chat and adapt naturally (e.g., if they say "something cheaper" or "iced instead", refine based on earlier turns).',
+            'Menu catalog (ONLY reference items & exact prices from this list; NEVER invent items):',
             JSON.stringify(activeItems),
-            'Write a warm, empathetic 1-sentence reply (under 18 words) and a crisp 6-12 word reason for each picked item.',
-            'If the user mentions dietary/brew tweaks (e.g. dairy-free/oat milk, less sweet/sugar, extra shot, light ice, extra crisp), set suggested_custom { primary, secondary } using standard cafe presets (Oat Milk, Almond Milk, Less Sugar, Extra Espresso Shot, Light Ice, Extra Crisp).',
+            cartItemIds.length > 0 ? `Customer currently has in bag (item IDs): ${JSON.stringify(cartItemIds)}` : '',
+            'Rules:',
+            '- Write a concise, conversational reply (1-2 short warm sentences, natural tone).',
+            '- Set recommendations to 1-3 matching items when suggesting or refining dishes; you may return [] if they are just saying hi, thanking you, or asking a pure question.',
+            '- When the user asks for dietary/brew preferences (dairy-free/oat milk, almond milk, less sweet/no sugar, extra shot, light ice, extra crisp), set suggested_custom { primary, secondary }.',
           ]
             .filter(Boolean)
             .join('\n'),
+          messages: history,
+          userPrompt: query,
           schema: {
             type: 'object',
             properties: {
@@ -1617,22 +1877,26 @@ async function handleApi(request, url, env, ctx) {
             required: ['reply', 'recommendations'],
           },
         });
-        const filtered = (res?.parsed?.recommendations || [])
-          .filter((r) => validIds.has(r.item_id))
-          .slice(0, 4);
-        if (filtered.length > 0) {
+        if (res?.parsed?.reply) {
+          const filtered = (res.parsed.recommendations || []).filter((r) => validIds.has(r.item_id)).slice(0, 4);
           return jsonResponse({
             engine: res.model,
             reply: res.parsed.reply,
             recommendations: filtered,
           });
         }
-      } catch {
-        // Fall through to deterministic mood matcher
+      } catch (err) {
+        console.error('Worker AI /api/ai/recommend error:', err?.message || err);
+        // Fall through to context-aware mood matcher
       }
     }
 
-    const q = query.toLowerCase();
+    const q = [
+      ...history.filter((h) => h.role === 'user').slice(-2).map((h) => h.text),
+      query,
+    ]
+      .join(' ')
+      .toLowerCase();
     const priceMatch = q.match(/(?:under|below|less than|<=?)\s*(?:rs\.?|₹)?\s*(\d+)/i);
     const maxPrice = priceMatch ? Number(priceMatch[1]) : null;
     const vegOnly = /\b(veg|vegetarian|eggless)\b/i.test(q);
@@ -1758,26 +2022,24 @@ async function handleApi(request, url, env, ctx) {
       fallback.description = `Artisan pressed ${cleanName.toLowerCase()} layered with herbs, melted cheese & signature sauce.`;
     }
 
-    if (env.GEMINI_API_KEY) {
-      try {
-        const res = await callGeminiStructured(env, {
-          input: `Write an editorial, appetizing 1-sentence cafe menu description (10-16 words), realistic prep_minutes (2-10), and is_veg boolean for: "${cleanName}" in category "${cleanCat}"${price ? ` priced at ₹${price}` : ''}.`,
-          schema: {
-            type: 'object',
-            properties: {
-              description: { type: 'string' },
-              prep_minutes: { type: 'integer' },
-              is_veg: { type: 'boolean' },
-            },
-            required: ['description', 'prep_minutes', 'is_veg'],
+    try {
+      const res = await callStructuredWorkerAI(env, {
+        userPrompt: `Write an editorial, appetizing 1-sentence cafe menu description (10-16 words), realistic prep_minutes (2-10), and is_veg boolean for: "${cleanName}" in category "${cleanCat}"${price ? ` priced at ₹${price}` : ''}.`,
+        schema: {
+          type: 'object',
+          properties: {
+            description: { type: 'string' },
+            prep_minutes: { type: 'integer' },
+            is_veg: { type: 'boolean' },
           },
-        });
-        if (res?.parsed?.description) {
-          return jsonResponse({ engine: res.model, ...res.parsed });
-        }
-      } catch {
-        // Fallback already populated
+          required: ['description', 'prep_minutes', 'is_veg'],
+        },
+      });
+      if (res?.parsed?.description) {
+        return jsonResponse({ engine: res.model, ...res.parsed });
       }
+    } catch {
+      // Fallback already populated
     }
     return jsonResponse(fallback);
   }
@@ -1827,48 +2089,46 @@ async function handleApi(request, url, env, ctx) {
       return { engine: 'smart-heuristic', combos };
     };
 
-    if (env.GEMINI_API_KEY) {
-      try {
-        const compact = active.map((m) => ({
-          id: m.id,
-          name: m.name,
-          category: m.category,
-          price: Number(m.price),
-          units_sold_7d: salesCountById[m.id] || 0,
-        }));
-        const validIds = new Set(active.map((m) => m.id));
-        const res = await callGeminiStructured(env, {
-          input: `You are optimizing cafe profit margins. Given recent unit sales, propose 2-3 high-margin combos pairing a high-volume bestseller (anchor_item_id) with a low-selling item (slow_item_id) at ~10% bundle discount:\n${JSON.stringify(compact)}`,
-          schema: {
-            type: 'object',
-            properties: {
-              combos: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  properties: {
-                    combo_name: { type: 'string' },
-                    anchor_item_id: { type: 'integer' },
-                    slow_item_id: { type: 'integer' },
-                    suggested_price: { type: 'number' },
-                    pitch: { type: 'string' },
-                  },
-                  required: ['combo_name', 'anchor_item_id', 'slow_item_id', 'suggested_price', 'pitch'],
+    try {
+      const compact = active.map((m) => ({
+        id: m.id,
+        name: m.name,
+        category: m.category,
+        price: Number(m.price),
+        units_sold_7d: salesCountById[m.id] || 0,
+      }));
+      const validIds = new Set(active.map((m) => m.id));
+      const res = await callStructuredWorkerAI(env, {
+        userPrompt: `You are optimizing cafe profit margins. Given recent unit sales, propose 2-3 high-margin combos pairing a high-volume bestseller (anchor_item_id) with a low-selling item (slow_item_id) at ~10% bundle discount:\n${JSON.stringify(compact)}`,
+        schema: {
+          type: 'object',
+          properties: {
+            combos: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  combo_name: { type: 'string' },
+                  anchor_item_id: { type: 'integer' },
+                  slow_item_id: { type: 'integer' },
+                  suggested_price: { type: 'number' },
+                  pitch: { type: 'string' },
                 },
+                required: ['combo_name', 'anchor_item_id', 'slow_item_id', 'suggested_price', 'pitch'],
               },
             },
-            required: ['combos'],
           },
-        });
-        const filtered = (res?.parsed?.combos || []).filter(
-          (c) => validIds.has(c.anchor_item_id) && validIds.has(c.slow_item_id) && c.anchor_item_id !== c.slow_item_id
-        );
-        if (filtered.length > 0) {
-          return jsonResponse({ engine: res.model, combos: filtered, salesCountById });
-        }
-      } catch {
-        // Fallback already populated
+          required: ['combos'],
+        },
+      });
+      const filtered = (res?.parsed?.combos || []).filter(
+        (c) => validIds.has(c.anchor_item_id) && validIds.has(c.slow_item_id) && c.anchor_item_id !== c.slow_item_id
+      );
+      if (filtered.length > 0) {
+        return jsonResponse({ engine: res.model, combos: filtered, salesCountById });
       }
+    } catch {
+      // Fallback already populated
     }
 
     return jsonResponse({ ...buildFallback(), salesCountById });

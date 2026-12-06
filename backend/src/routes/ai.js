@@ -3,6 +3,7 @@ const router = express.Router();
 const db = require('../config/db');
 const {
   getModelName,
+  getActiveAiInfo,
   extractMenuFromMediaOrText,
   generateMenuUpsellPairings,
   generateDailyDigestNarrative,
@@ -17,9 +18,11 @@ const { getWhatsAppMode, dispatchWhatsApp } = require('../services/whatsappServi
 
 // GET /api/ai/status - Capability & configuration summary (no secrets exposed)
 router.get('/status', (req, res) => {
+  const aiInfo = getActiveAiInfo();
   res.json({
-    geminiConfigured: Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY),
-    model: getModelName(),
+    geminiConfigured: aiInfo.configured,
+    provider: aiInfo.provider,
+    model: aiInfo.model,
     paymentMode: getPaymentMode(),
     whatsappMode: getWhatsAppMode(),
     ownerWhatsAppConfigured: Boolean(process.env.OWNER_WHATSAPP_NUMBER),
@@ -146,10 +149,11 @@ router.post('/daily-digest/send-whatsapp', async (req, res) => {
   }
 });
 
-// POST /api/ai/recommend - Mood, craving & natural-language menu concierge
+// POST /api/ai/recommend - Multi-turn conversational Garix AI concierge
 router.post('/recommend', async (req, res) => {
   const query = String(req.body?.query || '').trim();
   const cartItemIds = Array.isArray(req.body?.cartItemIds) ? req.body.cartItemIds : [];
+  const history = Array.isArray(req.body?.history) ? req.body.history : [];
 
   if (!query) {
     return res.status(400).json({ error: 'Tell us what you are in the mood for.' });
@@ -159,7 +163,7 @@ router.post('/recommend', async (req, res) => {
     const { rows: menuItems } = await db.query(
       'SELECT id, name, category, description, price, prep_minutes, is_veg, active FROM menu_items WHERE active = true ORDER BY id ASC'
     );
-    const result = await recommendMenuByMood({ query, menuItems, cartItemIds });
+    const result = await recommendMenuByMood({ query, menuItems, cartItemIds, history });
     res.json(result);
   } catch (err) {
     console.error('AI recommend failed:', err);

@@ -479,7 +479,7 @@ function Admin() {
             {aiStatus && (
               <div className="hidden md:flex items-center gap-2 text-[11px] font-mono text-[#EED7C5] bg-white/10 border border-white/15 rounded-full px-3.5 py-1.5">
                 <span className={aiStatus.geminiConfigured ? 'text-emerald-300' : 'text-[#EED7C5]'}>
-                  AI: {aiStatus.geminiConfigured ? aiStatus.model : 'Fallback Mode'}
+                  AI: {aiStatus.geminiConfigured ? `${aiStatus.provider || 'live'} (${aiStatus.model})` : 'Smart Heuristic (Set API Key)'}
                 </span>
                 <span>·</span>
                 <span>Pay: {aiStatus.paymentMode}</span>
