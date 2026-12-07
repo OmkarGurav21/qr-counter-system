@@ -52,14 +52,18 @@ export class RealtimeHub extends DurableObject {
   }
 }
 
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+};
+
 function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      ...CORS_HEADERS,
       ...extraHeaders,
     },
   });
@@ -1506,22 +1510,18 @@ async function handleApi(request, url, env, ctx) {
       .bind(from, to)
       .all();
 
-    const orderIds = (orders || []).map((o) => o.id);
-    let lineItems = [];
-    if (orderIds.length > 0) {
-      const ph = orderIds.map(() => '?').join(',');
-      const { results } = await env.DB.prepare(
-        `SELECT oi.order_id, oi.menu_item_id, oi.item_name, oi.unit_price, oi.qty,
-                COALESCE(m.category, 'Counter') AS category
-         FROM order_items oi
-         LEFT JOIN menu_items m ON m.id = oi.menu_item_id
-         WHERE oi.order_id IN (${ph})
-         ORDER BY oi.order_id DESC, oi.id ASC`
-      )
-        .bind(...orderIds)
-        .all();
-      lineItems = results || [];
-    }
+    const { results: lineItemsRows } = await env.DB.prepare(
+      `SELECT oi.order_id, oi.menu_item_id, oi.item_name, oi.unit_price, oi.qty,
+              COALESCE(m.category, 'Counter') AS category
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       LEFT JOIN menu_items m ON m.id = oi.menu_item_id
+       WHERE o.payment_status = 'paid' AND o.order_date >= ? AND o.order_date <= ?
+       ORDER BY oi.order_id DESC, oi.id ASC`
+    )
+      .bind(from, to)
+      .all();
+    const lineItems = lineItemsRows || [];
 
     if (type === 'inventory') {
       const { results: allMenu } = await env.DB.prepare(
@@ -2249,6 +2249,68 @@ async function handleApi(request, url, env, ctx) {
       )
       .first();
     return jsonResponse({ ...updated, ai_upsells_enabled: Boolean(updated.ai_upsells_enabled) });
+  }
+
+  if (pathname === '/api/settings/qr' && method === 'GET') {
+    const targetUrl = String(url.searchParams.get('url') || `${env.APP_PUBLIC_URL || url.origin}/menu`);
+    return jsonResponse({ url: targetUrl, mode: 'client-canvas' });
+  }
+
+  if (pathname === '/api/settings/whatsapp-web' && method === 'GET') {
+    const mode = getWhatsAppMode(env);
+    if (mode === 'meta') {
+      return jsonResponse({
+        connected: true,
+        state: 'connected',
+        mode: 'meta',
+        user: 'Meta WhatsApp Cloud API',
+      });
+    }
+    if (env.N8N_WHATSAPP_WEBHOOK_URL && env.N8N_WHATSAPP_WEBHOOK_URL.includes('/whatsapp-web/send')) {
+      try {
+        const bridgeUrl = env.N8N_WHATSAPP_WEBHOOK_URL.replace(/\/send$/, '');
+        const r = await fetch(bridgeUrl);
+        if (r.ok) return jsonResponse(await r.json());
+      } catch {
+        // Bridge unreachable
+      }
+    }
+    return jsonResponse({ connected: false, state: 'idle', mode });
+  }
+
+  if (
+    (pathname === '/api/settings/whatsapp-web/connect' ||
+      pathname === '/api/settings/whatsapp-web/disconnect') &&
+    method === 'POST'
+  ) {
+    const mode = getWhatsAppMode(env);
+    if (env.N8N_WHATSAPP_WEBHOOK_URL && env.N8N_WHATSAPP_WEBHOOK_URL.includes('/whatsapp-web/send')) {
+      try {
+        const suffix = pathname.endsWith('/connect') ? '/connect' : '/disconnect';
+        const bridgeUrl = env.N8N_WHATSAPP_WEBHOOK_URL.replace(/\/send$/, suffix);
+        const bodyText = await request.text();
+        const r = await fetch(bridgeUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: bodyText || '{}',
+        });
+        const data = await r.json().catch(() => ({}));
+        return jsonResponse(data, r.status);
+      } catch (err) {
+        return jsonResponse({
+          connected: false,
+          state: 'error',
+          mode,
+          lastError: `WhatsApp bridge unreachable: ${err.message}`,
+        }, 502);
+      }
+    }
+    return jsonResponse({
+      connected: mode === 'meta',
+      state: mode === 'meta' ? 'connected' : 'unsupported',
+      mode,
+      lastError: mode === 'meta' ? null : 'WhatsApp Web bridge is not active on this Worker.',
+    });
   }
 
   return jsonResponse({ error: 'API route not found' }, 404);

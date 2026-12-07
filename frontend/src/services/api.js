@@ -5,7 +5,7 @@ export const SOCKET_ORIGIN = API_ORIGIN || '/';
 
 const api = axios.create({
   baseURL: `${API_ORIGIN}/api`,
-  timeout: 9000,
+  timeout: 25000,
   headers: {
     'Content-Type': 'application/json',
   },

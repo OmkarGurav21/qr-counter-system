@@ -342,16 +342,33 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(timer);
   }, [activeOrderIdsKey, Boolean(completedOrder), ordersWsLive]);
 
+  const cartItemIdsKey = useMemo(
+    () =>
+      cartItems
+        .map((i) => i.id)
+        .sort((a, b) => a - b)
+        .join(','),
+    [cartItems]
+  );
+
   useEffect(() => {
-    if (!checkoutOpen || cartItems.length === 0) {
+    if (!checkoutOpen || !cartItemIdsKey) {
       setUpsells([]);
       return;
     }
-    const ids = cartItems.map((i) => i.id);
+    let cancelled = false;
+    const ids = cartItemIdsKey.split(',').map(Number).filter(Boolean);
     getCartUpsells(ids)
-      .then((res) => setUpsells(res.suggestions || []))
-      .catch(() => setUpsells([]));
-  }, [checkoutOpen, cartItems]);
+      .then((res) => {
+        if (!cancelled) setUpsells(res.suggestions || []);
+      })
+      .catch(() => {
+        if (!cancelled) setUpsells([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [checkoutOpen, cartItemIdsKey]);
 
   const addItem = (
     item: MenuItem,

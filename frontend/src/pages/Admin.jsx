@@ -84,6 +84,7 @@ function Admin() {
   const [editId, setEditId] = useState(null);
   const [editData, setEditData] = useState({});
   const [saving, setSaving] = useState(false);
+  const [adminError, setAdminError] = useState(null);
   const [upsellBanner, setUpsellBanner] = useState(null);
   const [generatingUpsells, setGeneratingUpsells] = useState(false);
   const [autoWriting, setAutoWriting] = useState(false);
@@ -190,6 +191,7 @@ function Admin() {
     if (!newItem.name.trim() || !newItem.price) return;
     try {
       setSaving(true);
+      setAdminError(null);
       const added = await addMenuItem({
         ...newItem,
         price: parseFloat(newItem.price),
@@ -204,6 +206,8 @@ function Admin() {
         description: '',
         is_veg: true,
       });
+    } catch (err) {
+      setAdminError(err.response?.data?.error || 'Could not add menu item.');
     } finally {
       setSaving(false);
     }
@@ -212,6 +216,7 @@ function Admin() {
   const handleSaveEdit = async (id) => {
     try {
       setSaving(true);
+      setAdminError(null);
       const updated = await updateMenuItem(id, {
         ...editData,
         price: parseFloat(editData.price),
@@ -219,19 +224,31 @@ function Admin() {
       });
       setItems((prev) => prev.map((i) => (i.id === id ? updated : i)));
       setEditId(null);
+    } catch (err) {
+      setAdminError(err.response?.data?.error || 'Could not update menu item.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleToggleActive = async (item) => {
-    const updated = await updateMenuItem(item.id, { active: !item.active });
-    setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
+    try {
+      setAdminError(null);
+      const updated = await updateMenuItem(item.id, { active: !item.active });
+      setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
+    } catch (err) {
+      setAdminError(err.response?.data?.error || 'Failed to update item availability.');
+    }
   };
 
   const handleDelete = async (id) => {
-    await deleteMenuItem(id);
-    setItems((prev) => prev.filter((i) => i.id !== id));
+    try {
+      setAdminError(null);
+      await deleteMenuItem(id);
+      setItems((prev) => prev.filter((i) => i.id !== id));
+    } catch (err) {
+      setAdminError(err.response?.data?.error || 'Could not delete menu item.');
+    }
   };
 
   const handleGenerateUpsells = async () => {
@@ -536,6 +553,19 @@ function Admin() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
+        {adminError && (
+          <div className="mb-4 rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-medium text-rose-700 flex items-center justify-between gap-3">
+            <span>{adminError}</span>
+            <button
+              type="button"
+              onClick={() => setAdminError(null)}
+              className="text-rose-500 hover:text-rose-700 font-bold"
+              aria-label="Dismiss error"
+            >
+              ×
+            </button>
+          </div>
+        )}
         {/* TAB 1: MENU & AI UPSELLS */}
         {activeTab === 'menu' && (
           <div className="space-y-6">

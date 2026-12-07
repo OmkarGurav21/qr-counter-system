@@ -444,21 +444,16 @@ router.get('/export', async (req, res) => {
       [from, to]
     );
 
-    const orderIds = orders.map((o) => o.id);
-    let lineItems = [];
-    if (orderIds.length > 0) {
-      const placeholders = orderIds.map((_, idx) => `$${idx + 1}`).join(',');
-      const { rows } = await db.query(
-        `SELECT oi.order_id, oi.menu_item_id, oi.item_name, oi.unit_price, oi.qty,
-                COALESCE(m.category, 'Counter') AS category
-         FROM order_items oi
-         LEFT JOIN menu_items m ON m.id = oi.menu_item_id
-         WHERE oi.order_id IN (${placeholders})
-         ORDER BY oi.order_id DESC, oi.id ASC`,
-        orderIds
-      );
-      lineItems = rows;
-    }
+    const { rows: lineItems } = await db.query(
+      `SELECT oi.order_id, oi.menu_item_id, oi.item_name, oi.unit_price, oi.qty,
+              COALESCE(m.category, 'Counter') AS category
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       LEFT JOIN menu_items m ON m.id = oi.menu_item_id
+       WHERE o.payment_status = 'paid' AND o.order_date >= $1 AND o.order_date <= $2
+       ORDER BY oi.order_id DESC, oi.id ASC`,
+      [from, to]
+    );
 
     if (type === 'inventory') {
       const { rows: allMenu } = await db.query(
