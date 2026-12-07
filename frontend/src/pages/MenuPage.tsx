@@ -137,14 +137,9 @@ export default function MenuPage() {
 
         {/* Editorial Counter Seal Footer */}
         <footer className="max-w-2xl mx-auto px-5 pt-10 pb-8 flex items-center justify-between gap-4 border-t border-[#E8D8C8]/80">
-          <div>
-            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#7D6657]">
-              Counter Pickup · Live Tokens
-            </span>
-            <p className="font-display font-bold text-lg text-[#2C1A11] mt-0.5">
-              See you for coffee.
-            </p>
-          </div>
+          <p className="font-display font-bold text-lg text-[#2C1A11]">
+            See you for coffee.
+          </p>
           <div className="shrink-0">
             <CounterSealStamp className="w-24 h-24" iconClassName="w-11 h-11" />
           </div>

@@ -61,7 +61,7 @@ export function ProductCard({
         </span>
       </button>
 
-      {/* Title, Short Description & Prep Indicator */}
+      {/* Title & Minimal Prep / Customization Meta */}
       <div
         onClick={() => onOpenDetail(item)}
         data-product-info
@@ -74,14 +74,10 @@ export function ProductCard({
           {showSignature && <ProductBadge label="Signature" />}
         </div>
 
-        <p className="text-xs text-[#7D6657] line-clamp-1">
+        <p className="font-mono text-[11px] text-[#8E7666] truncate">
           {customization
             ? `${customization.primary} · ${customization.secondary}`
-            : item.description || `${item.category} · ~${item.prep_minutes}m`}
-        </p>
-
-        <p className="font-mono text-[10px] text-[#9E8A7B]">
-          ~{item.prep_minutes}m prep
+            : `~${item.prep_minutes}m`}
         </p>
       </div>
 

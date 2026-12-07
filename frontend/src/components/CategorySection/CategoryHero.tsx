@@ -53,12 +53,12 @@ export function CategoryHero({ group, index, reduceMotion, onSelectCategory }: C
         }`}
       >
         {/* Minimal Editorial Typography */}
-        <div ref={textRef} className="sm:col-span-6 space-y-2">
+        <div ref={textRef} className="sm:col-span-6 space-y-1.5">
           <span
             data-cat-stagger
             className="inline-block font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-[#9E532E]"
           >
-            {group.indexLabel} / {String(group.items.length).padStart(2, '0')} ITEMS
+            {group.indexLabel} / {String(group.items.length).padStart(2, '0')}
           </span>
 
           <h2
@@ -67,13 +67,6 @@ export function CategoryHero({ group, index, reduceMotion, onSelectCategory }: C
           >
             {group.name}
           </h2>
-
-          <p
-            data-cat-stagger
-            className="text-xs sm:text-sm text-[#7D6657] leading-relaxed max-w-sm"
-          >
-            {group.tagline}
-          </p>
         </div>
 
         {/* Sculpted Floating Category Food Photography */}

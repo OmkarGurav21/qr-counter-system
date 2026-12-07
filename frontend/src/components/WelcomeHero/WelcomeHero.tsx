@@ -3,7 +3,6 @@ import { motion } from 'framer-motion';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Clock, ArrowRight, ChevronDown, SendHorizontal } from 'lucide-react';
-import { getTimeAwareMoodChips } from '../../data/menuData';
 import { FloatingHeroObject } from '../FloatingHero/FloatingHeroObject';
 import {
   CaramelBrushUnderline,
@@ -39,7 +38,6 @@ export function WelcomeHero({
   const heroCopyRef = useRef<HTMLDivElement>(null);
   const scrollCueRef = useRef<HTMLDivElement>(null);
   const [heroPrompt, setHeroPrompt] = useState('');
-  const moodChips = getTimeAwareMoodChips().slice(0, 3);
   const parallaxY = reduceMotion ? 0 : Math.min(scrollY, 260);
 
   useEffect(() => {
@@ -168,17 +166,8 @@ export function WelcomeHero({
             </span>
           </h1>
 
-          <p className="mt-2.5 text-sm text-[#7D6657] max-w-xs">
-            Discover something delicious today.
-          </p>
-
-          {/* Interactive Search & Chat Input Box (Porcelain + Copper + Cat Sparkle) */}
-          <div className="mt-5 w-full max-w-md space-y-2.5">
-            <p className="font-display font-semibold text-sm text-[#2C1A11]">
-              Not sure what to order?{' '}
-              <span className="text-[#9E532E]">Ask our Garix AI</span>
-            </p>
-
+          {/* Compact AI Search Input Box */}
+          <div className="mt-6 w-full max-w-md">
             <form
               data-ai-spotlight="hero-input"
               onSubmit={(e) => {
@@ -197,9 +186,9 @@ export function WelcomeHero({
                 type="text"
                 value={heroPrompt}
                 onChange={(e) => setHeroPrompt(e.target.value)}
-                placeholder="Craving warm, sweet, iced, or a dish…"
+                placeholder="Ask Garix AI anything…"
                 className="flex-1 min-w-0 bg-transparent text-xs sm:text-sm font-medium text-[#2C1A11] placeholder:text-[#9E8A7B] focus:outline-none"
-                aria-label="Not sure what to order? Ask our Garix AI"
+                aria-label="Ask Garix AI"
               />
 
               <button
@@ -210,19 +199,6 @@ export function WelcomeHero({
                 <SendHorizontal className="w-4 h-4" />
               </button>
             </form>
-
-            <div className="flex flex-wrap items-center justify-center gap-1.5">
-              {moodChips.map((chip) => (
-                <button
-                  key={chip.label}
-                  type="button"
-                  onClick={() => onAskAiWithQuery(chip.prompt)}
-                  className="px-2.5 py-1 rounded-full bg-white/85 hover:bg-white border border-[#E5D3C0] text-[11px] font-medium text-[#56321F] shadow-sm transition active:scale-95"
-                >
-                  {chip.label}
-                </button>
-              ))}
-            </div>
           </div>
         </div>
       </div>
