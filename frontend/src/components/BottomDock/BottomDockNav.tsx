@@ -904,38 +904,48 @@ export function BottomDockNav({
             ) : null}
           </motion.button>
 
-          {/* Center (Prominent): Garix AI (Porcelain + Copper Inner Glow, Cat + Sparkle Icon) */}
+          {/* Center (Prominent): Garix AI — Clear Idle (Porcelain + Copper Glow) vs Active (Espresso + Amber Inner Glow) */}
           <motion.button
             layout
             type="button"
             data-ai-spotlight="dock-button"
+            aria-pressed={activeDockTab === 'ai'}
             transition={{ type: 'spring', stiffness: 380, damping: 32 }}
             onClick={() => toggleTab('ai')}
             style={{ flexGrow: aiFlex, flexBasis: 0 }}
-            aria-label="Open Garix AI chat"
+            aria-label={activeDockTab === 'ai' ? 'Close Garix AI chat' : 'Open Garix AI chat'}
             className={`relative overflow-hidden h-12 min-w-0 rounded-[22px] px-3.5 flex items-center justify-center gap-2 transition-all ${
               activeDockTab === 'ai'
-                ? 'bg-gradient-to-b from-[#FFFDF9] to-[#F7E3D1] border border-[#C77D4E]/55 text-[#2C1A11] shadow-[inset_0_0_24px_rgba(181,106,63,0.42),inset_0_1px_1px_rgba(255,255,255,0.95),0_10px_24px_-8px_rgba(158,83,46,0.34)]'
+                ? 'bg-gradient-to-b from-[#6B3B22] via-[#56321F] to-[#3B1F11] border border-[#E2A878]/55 text-[#FAF3EC] shadow-[inset_0_0_24px_rgba(232,168,116,0.5),inset_0_1px_1px_rgba(255,232,209,0.35),0_10px_24px_-6px_rgba(86,50,31,0.48)]'
                 : 'bg-gradient-to-b from-white via-[#FFF9F2] to-[#F6E4D3] hover:to-[#F3DAC3] border border-[#D4A17A]/45 text-[#2C1A11] shadow-[inset_0_0_18px_rgba(181,106,63,0.28),inset_0_1px_1px_rgba(255,255,255,0.95),0_8px_20px_-8px_rgba(158,83,46,0.25)]'
             }`}
           >
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 rounded-[22px] bg-[radial-gradient(circle_at_50%_0%,rgba(255,255,255,0.85),transparent_68%)]"
+              className={`pointer-events-none absolute inset-0 rounded-[22px] ${
+                activeDockTab === 'ai'
+                  ? 'bg-[radial-gradient(circle_at_50%_0%,rgba(247,203,164,0.34),transparent_68%)]'
+                  : 'bg-[radial-gradient(circle_at_50%_0%,rgba(255,255,255,0.85),transparent_68%)]'
+              }`}
             />
             <span className="relative z-10 flex items-center justify-center gap-2 min-w-0">
               <GarixAiMark
-                className="w-6 h-6 text-[#2C1A11]"
-                sparkleClassName="w-2.5 h-2.5"
+                className={`w-6 h-6 ${activeDockTab === 'ai' ? 'text-[#FAF3EC]' : 'text-[#2C1A11]'}`}
+                sparkleClassName={
+                  activeDockTab === 'ai'
+                    ? 'w-2.5 h-2.5 text-[#F6C89F] fill-[#F6C89F]'
+                    : 'w-2.5 h-2.5 text-[#9E532E] fill-[#9E532E]'
+                }
                 strokeWidth={4.1}
               />
 
               {activeDockTab === 'ai' ? (
                 <span className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-xs sm:text-sm font-display font-bold text-[#2C1A11] truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 pulse-dot shrink-0" />
+                  <span className="text-xs sm:text-sm font-display font-bold text-[#FAF3EC] truncate">
                     Garix AI
                   </span>
-                  <X className="w-3.5 h-3.5 text-[#9E532E] shrink-0" />
+                  <X className="w-3.5 h-3.5 text-[#F4DFC8] shrink-0" />
                 </span>
               ) : activeDockTab === null ? (
                 <span className="flex items-center gap-1.5 min-w-0">
