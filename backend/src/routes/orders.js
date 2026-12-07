@@ -315,33 +315,40 @@ router.post('/:id/verify-payment', async (req, res) => {
     const freshEta = await predictQueueEta(itemRows);
     const paidTimestamp = new Date().toISOString();
 
-    await db.transaction(async (tx) => {
-      const tokenRes = await tx.query(
-        `SELECT COALESCE(MAX(token_no), 100) + 1 AS next_token
-         FROM orders
-         WHERE order_date = $1 AND payment_status = 'paid'`,
-        [existing.order_date]
-      );
-      const nextToken = Number(tokenRes.rows[0].next_token || 101);
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        await db.transaction(async (tx) => {
+          const tokenRes = await tx.query(
+            `SELECT COALESCE(MAX(token_no), 100) + 1 AS next_token
+             FROM orders
+             WHERE order_date = $1 AND payment_status = 'paid'`,
+            [existing.order_date]
+          );
+          const nextToken = Number(tokenRes.rows[0].next_token || 101) + attempt;
 
-      await tx.query(
-        `UPDATE orders
-         SET token_no = $1,
-             payment_status = 'paid',
-             payment_id = $2,
-             status = 'queued',
-             estimated_minutes = $3,
-             paid_at = $4
-         WHERE id = $5`,
-        [
-          nextToken,
-          payment_id || `demo_pay_${Date.now()}`,
-          freshEta.estimatedMinutes,
-          paidTimestamp,
-          orderId,
-        ]
-      );
-    });
+          await tx.query(
+            `UPDATE orders
+             SET token_no = $1,
+                 payment_status = 'paid',
+                 payment_id = $2,
+                 status = 'queued',
+                 estimated_minutes = $3,
+                 paid_at = $4
+             WHERE id = $5 AND payment_status != 'paid'`,
+            [
+              nextToken,
+              payment_id || `demo_pay_${Date.now()}`,
+              freshEta.estimatedMinutes,
+              paidTimestamp,
+              orderId,
+            ]
+          );
+        });
+        break;
+      } catch (err) {
+        if (!/unique|constraint/i.test(String(err.message || '')) || attempt === 4) throw err;
+      }
+    }
 
     const io = req.app.get('io');
     const settingsRes = await db.query('SELECT cafe_name FROM cafe_settings WHERE id = 1');

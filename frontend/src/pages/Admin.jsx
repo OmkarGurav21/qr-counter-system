@@ -400,6 +400,7 @@ function Admin() {
     if (extractedItems.length === 0) return;
     try {
       setImportingBulk(true);
+      setAdminError(null);
       const res = await bulkAddMenuItems(extractedItems);
       setItems((prev) => [...prev, ...(res.items || [])]);
       setExtractedItems([]);
@@ -407,6 +408,8 @@ function Admin() {
       setImportRawText('');
       setImportNote(`Imported ${res.importedCount} items into live menu!`);
       setActiveTab('menu');
+    } catch (err) {
+      setAdminError(err.response?.data?.error || 'Bulk menu import failed.');
     } finally {
       setImportingBulk(false);
     }
@@ -417,6 +420,7 @@ function Admin() {
     e.preventDefault();
     try {
       setSavingSettings(true);
+      setAdminError(null);
       const updated = await updateSettings({
         cafe_name: settings.cafe_name,
         tagline: settings.tagline,
@@ -426,6 +430,8 @@ function Admin() {
       setSettings((prev) => ({ ...prev, ...updated }));
       setSettingsSaved(true);
       setTimeout(() => setSettingsSaved(false), 2000);
+    } catch (err) {
+      setAdminError(err.response?.data?.error || 'Failed to save settings.');
     } finally {
       setSavingSettings(false);
     }
@@ -434,8 +440,11 @@ function Admin() {
   const loadDigest = async () => {
     try {
       setLoadingDigest(true);
+      setAdminError(null);
       const data = await getAiDailyDigest();
       setDigestData(data);
+    } catch (err) {
+      setAdminError(err.response?.data?.error || 'Could not load AI daily digest.');
     } finally {
       setLoadingDigest(false);
     }
