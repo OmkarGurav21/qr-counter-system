@@ -1,16 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { SendHorizontal, Sparkles, X } from 'lucide-react';
+import { ArrowRight, SendHorizontal, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { CAFE_EASE } from '../animations/motionVariants';
-import { GarixAiMark } from './CafeArtwork';
-
-interface RectBox {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-}
+import { CatCoffeeLogo, GarixAiMark } from './CafeArtwork';
 
 interface AiDiscoverySpotlightProps {
   enabled: boolean;
@@ -18,11 +11,76 @@ interface AiDiscoverySpotlightProps {
   onTryAi: (query?: string) => void;
 }
 
+function ClocheDishIcon({
+  className = 'w-6 h-6',
+  strokeWidth = 1.9,
+}: {
+  className?: string;
+  strokeWidth?: number | string;
+}) {
+  return (
+    <svg
+      viewBox="0 0 28 28"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="14" cy="7.5" r="1.6" stroke="currentColor" strokeWidth={strokeWidth} />
+      <path
+        d="M5.5 18.5C5.5 13.8 9.3 10 14 10C18.7 10 22.5 13.8 22.5 18.5"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      <path
+        d="M3.5 18.5H24.5"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      <path
+        d="M5 21.2H23"
+        stroke="currentColor"
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function FourPointStar({ className = 'w-3 h-3' }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z" />
+    </svg>
+  );
+}
+
+const FEATURE_TILES = [
+  {
+    id: 'dishes',
+    label: 'Find Dishes',
+    prompt: 'Show me your signature dishes and bakery pairings',
+    icon: ClocheDishIcon,
+  },
+  {
+    id: 'mood',
+    label: 'Filter by Mood',
+    prompt: 'Recommend something based on my mood — warm, cozy, or iced',
+    icon: SlidersHorizontal,
+  },
+  {
+    id: 'picks',
+    label: 'Get Recommendations',
+    prompt: 'What are your top barista picks right now?',
+    icon: Sparkles,
+  },
+] as const;
+
 /**
- * Animated spotlight shown whenever the /menu screen loads or refreshes,
- * pointing to both the Welcome Board AI search bar and the navbar Garix AI button.
- * Portaled to document.body so iOS/macOS WebKit backdrop-filter & fixed positioning
- * render reliably outside transform/overflow containers.
+ * Clean editorial welcome overlay for Garix AI shown whenever /menu loads or refreshes.
+ * Communicates capabilities at a glance via 3 clickable intent tiles, a live prompt input,
+ * and a high-contrast primary CTA. Portaled to document.body for reliable Safari/WebKit display.
  */
 export function AiDiscoverySpotlight({
   enabled,
@@ -31,33 +89,7 @@ export function AiDiscoverySpotlight({
 }: AiDiscoverySpotlightProps) {
   const [dismissed, setDismissed] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [heroRect, setHeroRect] = useState<RectBox | null>(null);
-  const [dockRect, setDockRect] = useState<RectBox | null>(null);
-  const [viewportH, setViewportH] = useState(() =>
-    typeof window !== 'undefined' ? window.visualViewport?.height || window.innerHeight : 800
-  );
-
-  const measureTargets = useCallback(() => {
-    const heroEl = document.querySelector<HTMLElement>('[data-ai-spotlight="hero-input"]');
-    const dockEl = document.querySelector<HTMLElement>('[data-ai-spotlight="dock-button"]');
-    if (!heroEl || !dockEl) return false;
-
-    const hr = heroEl.getBoundingClientRect();
-    const dr = dockEl.getBoundingClientRect();
-    if (hr.width === 0 || dr.width === 0 || hr.height === 0 || dr.height === 0) {
-      return false;
-    }
-
-    setViewportH(window.visualViewport?.height || window.innerHeight);
-    setHeroRect({ top: hr.top, left: hr.left, width: hr.width, height: hr.height });
-    setDockRect({ top: dr.top, left: dr.left, width: dr.width, height: dr.height });
-    return true;
-  }, []);
-
-  const dismissSpotlight = useCallback(() => {
-    setVisible(false);
-    setDismissed(true);
-  }, []);
+  const [cravingInput, setCravingInput] = useState('');
 
   useEffect(() => {
     if (!enabled || dismissed) {
@@ -65,459 +97,206 @@ export function AiDiscoverySpotlight({
       return;
     }
 
-    let cancelled = false;
-    let attempts = 0;
-    const maxAttempts = 20;
+    const timer = window.setTimeout(() => {
+      setVisible(true);
+    }, 180);
 
-    const tryShow = () => {
-      if (cancelled) return;
-      if (window.scrollY > 80) return;
+    return () => window.clearTimeout(timer);
+  }, [enabled, dismissed]);
 
-      if (measureTargets()) {
-        setVisible(true);
-        return;
-      }
+  const dismissSpotlight = useCallback(() => {
+    setVisible(false);
+    setDismissed(true);
+  }, []);
 
-      attempts += 1;
-      if (attempts < maxAttempts) {
-        retryTimer = window.setTimeout(tryShow, 150);
-      }
-    };
-
-    let retryTimer = window.setTimeout(tryShow, 260);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(retryTimer);
-    };
-  }, [enabled, dismissed, measureTargets]);
-
-  useEffect(() => {
-    if (!visible) return;
-
-    const handleReposition = () => {
-      if (window.scrollY > 110) {
-        dismissSpotlight();
-        return;
-      }
-      measureTargets();
-    };
-
-    const heroEl = document.querySelector<HTMLElement>('[data-ai-spotlight="hero-input"]');
-    const dockEl = document.querySelector<HTMLElement>('[data-ai-spotlight="dock-button"]');
-    const ro =
-      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleReposition) : null;
-    if (ro) {
-      if (heroEl) ro.observe(heroEl);
-      if (dockEl) ro.observe(dockEl);
-    }
-
-    window.addEventListener('resize', handleReposition);
-    window.addEventListener('scroll', handleReposition, { passive: true });
-    window.visualViewport?.addEventListener('resize', handleReposition);
-    window.visualViewport?.addEventListener('scroll', handleReposition);
-
-    return () => {
-      ro?.disconnect();
-      window.removeEventListener('resize', handleReposition);
-      window.removeEventListener('scroll', handleReposition);
-      window.visualViewport?.removeEventListener('resize', handleReposition);
-      window.visualViewport?.removeEventListener('scroll', handleReposition);
-    };
-  }, [visible, measureTargets, dismissSpotlight]);
-
-  const handleActivateAi = () => {
-    dismissSpotlight();
-    onTryAi();
-  };
+  const launchWithPrompt = useCallback(
+    (prompt?: string) => {
+      const clean = (prompt ?? cravingInput).trim();
+      setCravingInput('');
+      dismissSpotlight();
+      onTryAi(clean || undefined);
+    },
+    [cravingInput, dismissSpotlight, onTryAi]
+  );
 
   if (typeof document === 'undefined') {
     return null;
   }
 
-  const hasTargets = Boolean(visible && heroRect && dockRect);
-  const heroBottom = heroRect ? heroRect.top + heroRect.height : 0;
-  const rawGap = heroRect && dockRect ? dockRect.top - heroBottom : 0;
-  const compactBand = rawGap < 195;
-  const ultraTightBand = rawGap < 56;
-  const guideTop = heroRect ? heroBottom + 6 : 0;
-  const guideBottom = dockRect ? Math.max(viewportH - dockRect.top + 6, 68) : 68;
-  const guideMidY =
-    heroRect && dockRect ? Math.round((heroBottom + dockRect.top) / 2) : Math.round(viewportH * 0.56);
-
   return createPortal(
     <AnimatePresence>
-      {hasTargets && heroRect && dockRect && (
+      {visible && (
         <motion.div
           role="dialog"
           aria-modal="true"
-          aria-label="Garix AI feature spotlight"
+          aria-label="Garix AI menu assistant"
           initial={reduceMotion ? { opacity: 1 } : { opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={reduceMotion ? { opacity: 0 } : { opacity: 0 }}
-          transition={{ duration: 0.28, ease: CAFE_EASE }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.25, ease: CAFE_EASE }}
           onClick={dismissSpotlight}
-          className="fixed inset-0 z-[70] overflow-hidden"
-          style={{ transform: 'translateZ(0)' }}
+          className="fixed inset-0 z-[70] overflow-y-auto px-4 py-8 flex items-center justify-center bg-[#FAF2E8]/90"
+          style={{
+            WebkitBackdropFilter: 'blur(16px)',
+            backdropFilter: 'blur(16px)',
+            transform: 'translateZ(0)',
+          }}
         >
-          {/* Warm Espresso Frosted Backdrop with WebKit prefix */}
+          {/* Subtle Warm Porcelain-Copper Ambient Aura */}
           <div
-            className="absolute inset-0 bg-[#23140C]/60"
-            style={{
-              WebkitBackdropFilter: 'blur(5px)',
-              backdropFilter: 'blur(5px)',
-            }}
             aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute inset-0"
+            className="pointer-events-none fixed inset-0"
             style={{
-              background: `radial-gradient(ellipse 88% 42% at 50% ${guideMidY}px, rgba(250, 243, 236, 0.94) 0%, rgba(247, 224, 203, 0.72) 42%, rgba(158, 83, 46, 0.14) 72%, transparent 100%)`,
+              background:
+                'radial-gradient(circle at 50% 24%, rgba(255, 252, 248, 0.92) 0%, rgba(247, 224, 203, 0.56) 46%, rgba(196, 126, 82, 0.14) 100%)',
             }}
-            aria-hidden="true"
           />
 
-          {/* Top-right Dismiss Button */}
+          {/* Close Button (Always Accessible Top-Right) */}
           <motion.button
             type="button"
-            initial={reduceMotion ? false : { opacity: 0, scale: 0.85 }}
+            initial={reduceMotion ? false : { opacity: 0, scale: 0.88 }}
             animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.24, delay: 0.1 }}
+            transition={{ duration: 0.22, delay: 0.08 }}
             onClick={(e) => {
               e.stopPropagation();
               dismissSpotlight();
             }}
-            aria-label="Close AI guide"
-            className="fixed top-4 right-4 z-[73] w-9 h-9 rounded-full bg-white/95 hover:bg-white text-[#2C1A11] border border-[#DFCEBC] shadow-[0_8px_22px_rgba(44,26,17,0.22)] flex items-center justify-center transition active:scale-95"
+            aria-label="Close Garix AI guide"
+            className="fixed top-4 right-4 z-[73] w-10 h-10 rounded-full bg-[#FFFDF9] hover:bg-white text-[#2C1A11] border border-[#E5D3C2] shadow-[0_8px_22px_rgba(44,26,17,0.14)] flex items-center justify-center transition active:scale-95"
           >
             <X className="w-4 h-4" />
           </motion.button>
 
-          {/* Highlighted Cutout 1: Welcome Board AI Bar */}
-          <motion.button
-            type="button"
-            initial={reduceMotion ? false : { scale: 0.96, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ duration: 0.32, ease: CAFE_EASE }}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleActivateAi();
-            }}
-            style={{
-              top: heroRect.top,
-              left: heroRect.left,
-              width: heroRect.width,
-              height: heroRect.height,
-            }}
-            aria-label="Try Garix AI search bar"
-            className="fixed z-[72] rounded-2xl bg-gradient-to-b from-white to-[#FFF8F0] p-1.5 pl-3 flex items-center gap-2.5 text-left border border-[#C98456]/60 shadow-[inset_0_0_22px_rgba(181,106,63,0.28),0_0_0_4px_rgba(250,243,236,0.38),0_16px_38px_rgba(158,83,46,0.36)]"
+          {/* Compact Scan -> Understand -> Interact Content Stage */}
+          <motion.div
+            initial={reduceMotion ? false : { opacity: 0, y: 14, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduceMotion ? undefined : { opacity: 0, y: 10, scale: 0.98 }}
+            transition={{ duration: 0.3, ease: CAFE_EASE }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-[72] w-full max-w-[400px] flex flex-col items-center text-center my-auto"
           >
-            <span className="w-8 h-8 rounded-xl bg-[#FBF2E8] border border-[#E5D3C0] text-[#2C1A11] flex items-center justify-center shrink-0">
-              <GarixAiMark
-                className="w-5 h-5"
-                sparkleClassName="w-2.5 h-2.5 text-[#9E532E] fill-[#9E532E]"
-                strokeWidth={4}
-              />
-            </span>
-            <span className="flex-1 min-w-0 text-xs sm:text-sm font-medium text-[#7D6657] truncate">
-              Craving warm, sweet, iced, or a dish…
-            </span>
-            <span className="w-9 h-9 rounded-xl bg-[#9E532E] text-white flex items-center justify-center shrink-0 shadow-sm">
-              <SendHorizontal className="w-4 h-4" />
-            </span>
-          </motion.button>
+            {/* Brand Medallion + Floating 4-Point Copper Sparkles */}
+            <div className="relative flex items-center justify-center mb-3.5">
+              <FourPointStar className="w-2.5 h-2.5 text-[#9E532E]/85 absolute -left-8 top-4" />
+              <FourPointStar className="w-2 h-2 text-[#B86E45]/75 absolute -left-11 bottom-5" />
+              <FourPointStar className="w-3 h-3 text-[#9E532E]/85 absolute -right-8 top-3" />
+              <FourPointStar className="w-2 h-2 text-[#B86E45]/75 absolute -right-11 bottom-6" />
 
-          {/* Center Animated Guidance: Vertical on Tall Screens, Single Compact Ribbon on Short Mac/iPhone Viewports */}
-          {compactBand ? (
-            <div
-              className="pointer-events-none fixed inset-x-0 z-[72] flex items-center justify-center px-3"
-              style={
-                ultraTightBand
-                  ? { bottom: guideBottom + 6 }
-                  : { top: guideTop, bottom: guideBottom }
-              }
-            >
-              <motion.div
-                initial={reduceMotion ? false : { opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.34, delay: 0.14, ease: CAFE_EASE }}
-                className="flex items-center justify-center gap-2 sm:gap-3.5 max-w-lg w-full"
-              >
-                {/* Left arrow UP -> Welcome Board AI Bar */}
-                <div className="flex items-center gap-1 min-w-0">
-                  <svg
-                    viewBox="0 0 42 40"
-                    className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 text-[#9E532E]"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <motion.path
-                      d="M32 35 C18 34, 12 24, 17 16 C21 11, 26 16, 20 21 C14 25, 8 15, 11 5"
-                      stroke="currentColor"
-                      strokeWidth="2.3"
-                      strokeLinecap="round"
-                      strokeDasharray={130}
-                      initial={reduceMotion ? false : { strokeDashoffset: 130 }}
-                      animate={{ strokeDashoffset: 0 }}
-                      transition={{ duration: 0.6, delay: 0.18, ease: CAFE_EASE }}
-                    />
-                    <motion.path
-                      d="M6 10 L11 4 L16 10"
-                      stroke="currentColor"
-                      strokeWidth="2.3"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeDasharray={24}
-                      initial={reduceMotion ? false : { strokeDashoffset: 24, opacity: 0 }}
-                      animate={{ strokeDashoffset: 0, opacity: 1 }}
-                      transition={{ duration: 0.24, delay: 0.65, ease: CAFE_EASE }}
-                    />
-                  </svg>
-                  <span className="font-display font-bold text-[11px] sm:text-xs text-[#2C1A11] leading-tight">
-                    Ask by <span className="text-[#9E532E] block">craving</span>
-                  </span>
+              <div className="w-[88px] h-[88px] sm:w-24 sm:h-24 rounded-full bg-gradient-to-b from-[#FFFFFF] to-[#F9E7D7] p-1.5 border border-[#EACAB1] shadow-[inset_0_2px_6px_rgba(255,255,255,0.9),0_14px_32px_-12px_rgba(125,62,28,0.28)] flex items-center justify-center">
+                <div className="w-full h-full rounded-full bg-[#FFFDF9] border border-[#DFB391]/70 flex items-center justify-center shadow-[inset_0_0_16px_rgba(181,106,63,0.16)]">
+                  <CatCoffeeLogo
+                    className="w-12 h-12 sm:w-[54px] sm:h-[54px] text-[#7A3F22]"
+                    strokeWidth={3.6}
+                  />
                 </div>
+              </div>
+            </div>
 
-                {/* Center Animated CTA */}
-                <motion.button
-                  type="button"
-                  initial={reduceMotion ? false : { opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ type: 'spring', stiffness: 360, damping: 26, delay: 0.22 }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleActivateAi();
-                  }}
-                  className="pointer-events-auto relative overflow-hidden shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-gradient-to-r from-[#56321F] via-[#9E532E] to-[#B96A3F] text-[#FAF3EC] border border-[#F5DFC9]/45 shadow-[inset_0_0_16px_rgba(255,243,230,0.3),0_12px_26px_-8px_rgba(86,50,31,0.55)] transition hover:scale-[1.03] active:scale-95"
-                >
-                  {!reduceMotion && (
-                    <motion.span
-                      aria-hidden="true"
-                      animate={{ x: ['-120%', '180%'] }}
-                      transition={{ duration: 2.2, repeat: Infinity, repeatDelay: 1.4, ease: 'easeInOut' }}
-                      className="pointer-events-none absolute inset-y-0 w-14 bg-gradient-to-r from-transparent via-white/25 to-transparent -skew-x-12"
-                    />
-                  )}
-                  <span className="relative flex items-center justify-center w-4 h-4">
-                    <svg viewBox="0 0 24 24" className="w-4 h-4 animate-spin" style={{ animationDuration: '3.2s' }}>
-                      <circle cx="12" cy="12" r="9" fill="none" stroke="rgba(250,243,236,0.28)" strokeWidth="2.2" />
-                      <path d="M12 3 A9 9 0 0 1 21 12" fill="none" stroke="#FAF3EC" strokeWidth="2.4" strokeLinecap="round" />
-                    </svg>
-                    <Sparkles className="w-2 h-2 absolute text-[#FAF3EC]" aria-hidden="true" />
-                  </span>
-                  <span className="relative font-mono text-[11px] font-bold uppercase tracking-[0.12em]">
-                    Ask Garix AI
-                  </span>
-                </motion.button>
+            {/* DM Serif Display Heading */}
+            <div className="relative inline-flex items-start justify-center">
+              <h2 className="font-aiDisplay text-[38px] sm:text-[42px] leading-[1.04] tracking-[-0.01em] text-[#2C1A11]">
+                Garix AI
+              </h2>
+              <FourPointStar className="w-3.5 h-3.5 text-[#9E532E] -mt-0.5 ml-1 shrink-0" />
+            </div>
 
-                {/* Right arrow DOWN -> Bottom Navbar AI Button */}
-                <div className="flex items-center gap-1 min-w-0">
-                  <span className="font-display font-bold text-[11px] sm:text-xs text-[#2C1A11] leading-tight text-right">
-                    One tap <span className="text-[#9E532E] block">on bar</span>
-                  </span>
-                  <svg
-                    viewBox="0 0 42 40"
-                    className="w-7 h-7 sm:w-8 sm:h-8 shrink-0 text-[#9E532E]"
-                    fill="none"
-                    aria-hidden="true"
+            {/* Flanking Hairlines + Subtitle */}
+            <div className="mt-1.5 w-full max-w-[290px] flex items-center gap-3 justify-center">
+              <span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#D5BCAA]" />
+              <p className="font-aiSans italic text-[14px] sm:text-[15px] text-[#6E5647] shrink-0">
+                Your AI menu assistant
+              </p>
+              <span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#D5BCAA]" />
+            </div>
+
+            {/* Three Clickable Feature Tiles in One Compact Row */}
+            <div className="mt-6 w-full grid grid-cols-3 gap-2.5 sm:gap-3">
+              {FEATURE_TILES.map((tile, idx) => {
+                const Icon = tile.icon;
+                return (
+                  <motion.button
+                    key={tile.id}
+                    type="button"
+                    initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.28, delay: 0.1 + idx * 0.05, ease: CAFE_EASE }}
+                    onClick={() => launchWithPrompt(tile.prompt)}
+                    className="group rounded-2xl bg-[#FFFDF9]/95 hover:bg-white border border-[#EAD9C8] hover:border-[#C77D4E]/75 px-2 py-3.5 sm:py-4 flex flex-col items-center justify-center gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_12px_26px_-14px_rgba(86,50,31,0.22)] transition hover:-translate-y-0.5 active:scale-[0.97]"
                   >
-                    <motion.path
-                      d="M8 5 C22 6, 29 16, 23 23 C19 28, 14 23, 20 18 C27 14, 34 23, 30 34"
-                      stroke="currentColor"
-                      strokeWidth="2.3"
-                      strokeLinecap="round"
-                      strokeDasharray={130}
-                      initial={reduceMotion ? false : { strokeDashoffset: 130 }}
-                      animate={{ strokeDashoffset: 0 }}
-                      transition={{ duration: 0.6, delay: 0.3, ease: CAFE_EASE }}
+                    <Icon
+                      className="w-6 h-6 text-[#9E532E] group-hover:scale-105 transition-transform"
+                      strokeWidth={1.9}
                     />
-                    <motion.path
-                      d="M24 29 L30 35 L36 29"
-                      stroke="currentColor"
-                      strokeWidth="2.3"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeDasharray={24}
-                      initial={reduceMotion ? false : { strokeDashoffset: 24, opacity: 0 }}
-                      animate={{ strokeDashoffset: 0, opacity: 1 }}
-                      transition={{ duration: 0.24, delay: 0.78, ease: CAFE_EASE }}
-                    />
-                  </svg>
-                </div>
-              </motion.div>
+                    <span className="font-aiSans font-semibold text-[12px] sm:text-[13px] leading-[1.2] text-[#2C1A11]">
+                      {tile.label}
+                    </span>
+                  </motion.button>
+                );
+              })}
             </div>
-          ) : (
-            <div
-              className="pointer-events-none fixed inset-x-0 z-[72] flex flex-col items-center justify-between px-6"
-              style={{ top: guideTop, bottom: guideBottom }}
+
+            {/* Prominent Prompt Input Field */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                launchWithPrompt(cravingInput);
+              }}
+              className="mt-5 w-full rounded-[22px] p-1.5 bg-white/70 border border-[#E9D7C5] shadow-[0_14px_34px_-14px_rgba(86,50,31,0.24)]"
             >
-              {/* Top Arrow + Note -> points up to Welcome Board AI Box */}
-              <motion.div
-                initial={reduceMotion ? false : { opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.36, delay: 0.14, ease: CAFE_EASE }}
-                className="w-full max-w-sm flex items-start justify-center gap-2 pt-0.5"
-              >
-                <svg
-                  viewBox="0 0 64 58"
-                  className="w-11 h-10 sm:w-12 sm:h-11 shrink-0 -mt-1 text-[#9E532E]"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <motion.path
-                    d="M48 52 C28 50, 18 36, 26 24 C32 16, 40 24, 31 31 C22 38, 12 22, 16 7"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeDasharray={180}
-                    initial={reduceMotion ? false : { strokeDashoffset: 180 }}
-                    animate={{ strokeDashoffset: 0 }}
-                    transition={{ duration: 0.65, delay: 0.18, ease: CAFE_EASE }}
+              <div className="w-full rounded-[16px] bg-[#FFFDF9] p-1.5 pl-2.5 flex items-center gap-2.5 shadow-[inset_0_0_14px_rgba(181,106,63,0.12)] border border-[#F0E1D2] focus-within:border-[#C77D4E]/75 transition">
+                <span className="w-9 h-9 rounded-xl bg-[#FBF2E8] border border-[#E7D4C2] text-[#2C1A11] flex items-center justify-center shrink-0">
+                  <GarixAiMark
+                    className="w-5 h-5"
+                    sparkleClassName="w-2.5 h-2.5 text-[#9E532E] fill-[#9E532E]"
+                    strokeWidth={4}
                   />
-                  <motion.path
-                    d="M9 13 L16 6 L23 13"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeDasharray={36}
-                    initial={reduceMotion ? false : { strokeDashoffset: 36, opacity: 0 }}
-                    animate={{ strokeDashoffset: 0, opacity: 1 }}
-                    transition={{ duration: 0.25, delay: 0.7, ease: CAFE_EASE }}
-                  />
-                </svg>
-
-                <p className="font-display font-bold text-[15px] sm:text-base text-[#2C1A11] leading-snug text-left">
-                  Ordering made smarter{' '}
-                  <span className="text-[#9E532E] block">for your cravings</span>
-                </p>
-              </motion.div>
-
-              {/* Center Loading / Breathing CTA Pill */}
-              <motion.button
-                type="button"
-                initial={reduceMotion ? false : { opacity: 0, scale: 0.88 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ type: 'spring', stiffness: 360, damping: 26, delay: 0.24 }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleActivateAi();
-                }}
-                className="pointer-events-auto relative overflow-hidden inline-flex items-center gap-2.5 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#56321F] via-[#9E532E] to-[#B96A3F] text-[#FAF3EC] border border-[#F5DFC9]/45 shadow-[inset_0_0_18px_rgba(255,243,230,0.3),0_14px_30px_-8px_rgba(86,50,31,0.55)] transition hover:scale-[1.03] active:scale-95"
-              >
-                {!reduceMotion && (
-                  <motion.span
-                    aria-hidden="true"
-                    animate={{ x: ['-120%', '180%'] }}
-                    transition={{ duration: 2.2, repeat: Infinity, repeatDelay: 1.4, ease: 'easeInOut' }}
-                    className="pointer-events-none absolute inset-y-0 w-16 bg-gradient-to-r from-transparent via-white/25 to-transparent -skew-x-12"
-                  />
-                )}
-                <span className="relative flex items-center justify-center w-5 h-5">
-                  <svg viewBox="0 0 24 24" className="w-5 h-5 animate-spin" style={{ animationDuration: '3.2s' }}>
-                    <circle
-                      cx="12"
-                      cy="12"
-                      r="9"
-                      fill="none"
-                      stroke="rgba(250,243,236,0.28)"
-                      strokeWidth="2.2"
-                    />
-                    <path
-                      d="M12 3 A9 9 0 0 1 21 12"
-                      fill="none"
-                      stroke="#FAF3EC"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                  <Sparkles className="w-2.5 h-2.5 absolute text-[#FAF3EC]" aria-hidden="true" />
                 </span>
-                <span className="relative font-mono text-xs font-bold uppercase tracking-[0.14em]">
-                  Ask Garix AI
-                </span>
-              </motion.button>
 
-              {/* Bottom Note + Arrow -> points down to Navbar Garix AI Button */}
-              <motion.div
-                initial={reduceMotion ? false : { opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.36, delay: 0.32, ease: CAFE_EASE }}
-                className="w-full max-w-sm flex items-end justify-center gap-2 pb-0.5"
-              >
-                <p className="font-display font-bold text-sm sm:text-[15px] text-[#2C1A11] leading-snug text-right">
-                  Always one tap away{' '}
-                  <span className="text-[#9E532E] block">on your bar</span>
-                </p>
+                <input
+                  type="text"
+                  value={cravingInput}
+                  onChange={(e) => setCravingInput(e.target.value)}
+                  placeholder="What are you craving today?"
+                  className="flex-1 min-w-0 bg-transparent font-aiSans text-[13px] sm:text-[14px] font-medium text-[#2C1A11] placeholder:text-[#8E7666] focus:outline-none"
+                  aria-label="What are you craving today?"
+                />
 
-                <svg
-                  viewBox="0 0 58 54"
-                  className="w-10 h-9 sm:w-11 sm:h-10 shrink-0 -mb-1 text-[#9E532E]"
-                  fill="none"
-                  aria-hidden="true"
+                <button
+                  type="submit"
+                  className="w-10 h-10 rounded-xl bg-[#9E532E] hover:bg-[#864423] text-white flex items-center justify-center shrink-0 shadow-sm transition active:scale-95"
+                  aria-label="Submit craving to Garix AI"
                 >
-                  <motion.path
-                    d="M10 6 C28 7, 40 20, 32 31 C26 38, 19 30, 27 24 C36 18, 46 31, 41 47"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeDasharray={180}
-                    initial={reduceMotion ? false : { strokeDashoffset: 180 }}
-                    animate={{ strokeDashoffset: 0 }}
-                    transition={{ duration: 0.65, delay: 0.34, ease: CAFE_EASE }}
-                  />
-                  <motion.path
-                    d="M34 42 L41 48 L48 41"
-                    stroke="currentColor"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeDasharray={36}
-                    initial={reduceMotion ? false : { strokeDashoffset: 36, opacity: 0 }}
-                    animate={{ strokeDashoffset: 0, opacity: 1 }}
-                    transition={{ duration: 0.25, delay: 0.85, ease: CAFE_EASE }}
-                  />
-                </svg>
-              </motion.div>
-            </div>
-          )}
+                  <SendHorizontal className="w-4 h-4" />
+                </button>
+              </div>
+            </form>
 
-          {/* Highlighted Cutout 2: Bottom Navbar Garix AI Button with Inner Glow */}
-          <motion.button
-            type="button"
-            initial={reduceMotion ? false : { scale: 0.94, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ duration: 0.34, delay: 0.08, ease: CAFE_EASE }}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleActivateAi();
-            }}
-            style={{
-              top: dockRect.top,
-              left: dockRect.left,
-              width: dockRect.width,
-              height: dockRect.height,
-            }}
-            aria-label="Open Garix AI from bar"
-            className="fixed z-[72] rounded-[22px] bg-gradient-to-b from-white via-[#FFF9F2] to-[#F6E4D3] border border-[#C98456]/60 px-3.5 flex items-center justify-center gap-2 text-[#2C1A11] shadow-[inset_0_0_22px_rgba(181,106,63,0.34),0_0_0_4px_rgba(250,243,236,0.42),0_14px_32px_rgba(158,83,46,0.4)]"
-          >
-            {!reduceMotion && (
-              <motion.span
-                aria-hidden="true"
-                animate={{ opacity: [0.35, 0.75, 0.35] }}
-                transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
-                className="pointer-events-none absolute -inset-1 rounded-[24px] ring-2 ring-[#E8B78E]/70"
-              />
-            )}
-            <GarixAiMark
-              className="w-6 h-6 text-[#2C1A11]"
-              sparkleClassName="w-2.5 h-2.5 text-[#9E532E] fill-[#9E532E]"
-              strokeWidth={4.1}
-            />
-            <span className="text-xs sm:text-sm font-display font-bold text-[#2C1A11] truncate">
-              Garix AI
-            </span>
-            <Sparkles className="w-3.5 h-3.5 text-[#9E532E] shrink-0" />
-          </motion.button>
+            {/* Strongest Element: Main CTA Button */}
+            <motion.button
+              type="button"
+              initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, delay: 0.24, ease: CAFE_EASE }}
+              onClick={() => launchWithPrompt()}
+              className="mt-5 relative overflow-hidden inline-flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-full bg-gradient-to-r from-[#56321F] via-[#9E532E] to-[#CA7E4E] text-[#FFF8F0] border border-[#F3D9C0]/45 shadow-[inset_0_1px_1px_rgba(255,235,215,0.38),0_18px_36px_-10px_rgba(115,55,24,0.58)] transition hover:scale-[1.02] active:scale-[0.98]"
+            >
+              {!reduceMotion && (
+                <motion.span
+                  aria-hidden="true"
+                  animate={{ x: ['-130%', '200%'] }}
+                  transition={{ duration: 2.3, repeat: Infinity, repeatDelay: 1.5, ease: 'easeInOut' }}
+                  className="pointer-events-none absolute inset-y-0 w-16 bg-gradient-to-r from-transparent via-white/25 to-transparent -skew-x-12"
+                />
+              )}
+              <Sparkles className="relative w-4 h-4 text-[#FFF4E8] shrink-0" aria-hidden="true" />
+              <span className="relative font-aiSans font-bold text-[12px] sm:text-[13px] uppercase tracking-[0.14em]">
+                ASK GARIX AI
+              </span>
+              <ArrowRight className="relative w-4 h-4 text-[#FFF4E8] shrink-0" aria-hidden="true" />
+            </motion.button>
+          </motion.div>
         </motion.div>
       )}
     </AnimatePresence>,

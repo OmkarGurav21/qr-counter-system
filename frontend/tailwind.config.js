@@ -11,6 +11,8 @@ export default {
         serif: ['"Fraunces"', 'Georgia', 'serif'],
         sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'monospace'],
+        aiDisplay: ['"DM Serif Display"', 'Georgia', 'serif'],
+        aiSans: ['"DM Sans"', 'system-ui', 'sans-serif'],
       },
       colors: {
         espresso: {
