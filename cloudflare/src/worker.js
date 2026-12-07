@@ -1837,15 +1837,17 @@ async function handleApi(request, url, env, ctx) {
         const validIds = new Set(activeItems.map((m) => m.id));
         const res = await callStructuredWorkerAI(env, {
           systemPrompt: [
-            'You are Garix, a warm, witty, genuinely helpful AI Barista & Cafe Concierge for Garix Brew & Bite.',
-            'Talk like a real human café host having a live conversation—remember prior messages in the chat and adapt naturally (e.g., if they say "something cheaper" or "iced instead", refine based on earlier turns).',
+            'You are Garix, a warm, genuinely attentive human Barista & Cafe Concierge for Garix Brew & Bite.',
+            'Talk naturally like a real barista across turns. ALWAYS understand the customer BEFORE recommending items!',
             'Menu catalog (ONLY reference items & exact prices from this list; NEVER invent items):',
             JSON.stringify(activeItems),
             cartItemIds.length > 0 ? `Customer currently has in bag (item IDs): ${JSON.stringify(cartItemIds)}` : '',
-            'Rules:',
-            '- Write a concise, conversational reply (1-2 short warm sentences, natural tone).',
-            '- Set recommendations to 1-3 matching items when suggesting or refining dishes; you may return [] if they are just saying hi, thanking you, or asking a pure question.',
-            '- When the user asks for dietary/brew preferences (dairy-free/oat milk, almond milk, less sweet/no sugar, extra shot, light ice, extra crisp), set suggested_custom { primary, secondary }.',
+            'Conversation Rules:',
+            '- NEVER dump product suggestions on every message without understanding the user first.',
+            '- When the user is vague, just browsing, saying hi, asking "what should I order?", "recommend something", giving only a broad category (like just "coffee" or "food"), or rejecting previous picks ("no", "nope", "not really", "something else"): DO NOT recommend any items yet — set recommendations to [] and ask ONE short, natural clarifying question (about hot vs iced, coffee vs chocolate/bakery/savory, sweetness, milk preference, or budget).',
+            '- Also include 2-4 crisp short quick-answer buttons in follow_up_chips (under 28 chars each, e.g. ["Hot & creamy", "Iced & refreshing", "Warm savory bite", "Sweet treat"]) whenever asking a question or narrowing choices.',
+            '- ONLY set recommendations to 1-3 matching items once the user gives specific taste/temperature/dish/dietary cues (either in this message or answered across conversation history).',
+            '- When the user mentions dietary/brew preferences (dairy-free/oat milk, almond milk, less sweet/no sugar, extra shot, light ice, extra crisp), set suggested_custom { primary, secondary }.',
           ]
             .filter(Boolean)
             .join('\n'),
@@ -1855,6 +1857,10 @@ async function handleApi(request, url, env, ctx) {
             type: 'object',
             properties: {
               reply: { type: 'string' },
+              follow_up_chips: {
+                type: 'array',
+                items: { type: 'string' },
+              },
               recommendations: {
                 type: 'array',
                 items: {
@@ -1879,9 +1885,13 @@ async function handleApi(request, url, env, ctx) {
         });
         if (res?.parsed?.reply) {
           const filtered = (res.parsed.recommendations || []).filter((r) => validIds.has(r.item_id)).slice(0, 4);
+          const chips = Array.isArray(res.parsed.follow_up_chips)
+            ? res.parsed.follow_up_chips.map((c) => String(c).trim()).filter(Boolean).slice(0, 4)
+            : [];
           return jsonResponse({
             engine: res.model,
             reply: res.parsed.reply,
+            follow_up_chips: chips,
             recommendations: filtered,
           });
         }
@@ -1891,21 +1901,55 @@ async function handleApi(request, url, env, ctx) {
       }
     }
 
-    const q = [
-      ...history.filter((h) => h.role === 'user').slice(-2).map((h) => h.text),
-      query,
-    ]
-      .join(' ')
-      .toLowerCase();
+    const latestLower = query.toLowerCase();
+    const isRejection =
+      /^(no+|nah|nope|not really|never mind|nvm|neither|none)\b/i.test(latestLower) ||
+      /\b(not that|don't want|dont want|something else|other options)\b/i.test(latestLower);
+    const q = isRejection
+      ? latestLower
+      : [
+          ...history.filter((h) => h.role === 'user').slice(-2).map((h) => h.text),
+          query,
+        ]
+          .join(' ')
+          .toLowerCase();
     const priceMatch = q.match(/(?:under|below|less than|<=?)\s*(?:rs\.?|₹)?\s*(\d+)/i);
     const maxPrice = priceMatch ? Number(priceMatch[1]) : null;
     const vegOnly = /\b(veg|vegetarian|eggless)\b/i.test(q);
     const qWithoutNegSweet = q.replace(/\b(less|low|no|not|without)\s+(sweet|sugar)\b/gi, '');
     const wantsWarm = /\b(warm|hot|sad|low|cozy|comfort|rain|tired|hug|soothing|chill|sick)\b/i.test(q);
     const wantsCold = /\b(cold|iced|ice|refresh|summer|cool|frappe|chilled)\b/i.test(q);
-    const wantsSweet = /\b(sweet|chocolate|cake|dessert|brownie|treat|sugar|craving|mood)\b/i.test(qWithoutNegSweet);
+    const wantsSweet = /\b(sweet|chocolate|cake|dessert|brownie|treat|sugar|indulgent)\b/i.test(qWithoutNegSweet);
     const wantsSavory = /\b(hungry|meal|lunch|dinner|snack|savory|spicy|sandwich|panini|savoury|bread)\b/i.test(q);
     const wantsCaffeine = /\b(coffee|espresso|caffeine|awake|focus|work|study|strong|boost)\b/i.test(q);
+    const mentionsSpecificItem = activeItems.some((m) =>
+      m.name
+        .toLowerCase()
+        .split(/\s+/)
+        .some((w) => w.length >= 4 && latestLower.includes(w))
+    );
+
+    if (isRejection) {
+      return jsonResponse({
+        engine: 'smart-concierge',
+        reply: 'Got it — let us switch directions! Would you rather go for something chilled & refreshing, a savory grilled bite, or a sweet dessert?',
+        follow_up_chips: ['Chilled & refreshing', 'Warm savory bite', 'Rich chocolate treat', 'Light & less sweet'],
+        recommendations: [],
+      });
+    }
+
+    if (!wantsWarm && !wantsCold && !wantsSweet && !wantsSavory && maxPrice === null && !mentionsSpecificItem) {
+      return jsonResponse({
+        engine: 'smart-concierge',
+        reply: wantsCaffeine
+          ? 'Nice, coffee sounds good! Do you want it steaming hot or over ice — and bold espresso or creamy & caramel?'
+          : 'Hey! Before I pick for you — are you in the mood for a warm cozy sip, something iced & refreshing, or a bite to eat?',
+        follow_up_chips: wantsCaffeine
+          ? ['Hot & creamy', 'Iced & caramel', 'Bold & less sweet', 'Oat milk latte']
+          : ['Warm & cozy drink', 'Iced & refreshing', 'Savory panini or toast', 'Sweet pastry or cake'],
+        recommendations: [],
+      });
+    }
 
     let candidates = activeItems.filter((item) => {
       if (maxPrice !== null && item.price > maxPrice) return false;

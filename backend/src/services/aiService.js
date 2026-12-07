@@ -534,6 +534,7 @@ async function generateDailyDigestNarrative({ cafeName, metrics }) {
 
 const RecommendSchema = z.object({
   reply: z.string().min(1),
+  follow_up_chips: z.array(z.string().min(1).max(60)).max(4).optional().default([]),
   recommendations: z
     .array(
       z.object({
@@ -555,6 +556,10 @@ const RECOMMEND_JSON_SCHEMA = {
   type: 'object',
   properties: {
     reply: { type: 'string' },
+    follow_up_chips: {
+      type: 'array',
+      items: { type: 'string' },
+    },
     recommendations: {
       type: 'array',
       items: {
@@ -606,8 +611,11 @@ function inferCustomPref(query, item) {
   return { ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}) };
 }
 
-function buildFallbackMoodRecommendations(query, menuItems) {
-  const q = String(query || '').toLowerCase();
+function buildFallbackMoodRecommendations(latestQuery, menuItems, mergedQuery = '') {
+  const latestLower = String(latestQuery || '').trim().toLowerCase();
+  const isRejection = /^(no+|nah|nope|not really|never mind|nvm|neither|none)\b/i.test(latestLower)
+    || /\b(not that|don't want|dont want|something else|other options)\b/i.test(latestLower);
+  const q = String(mergedQuery || latestQuery || '').toLowerCase();
   const active = (menuItems || []).filter((m) => m.active !== false);
   const priceMatch = q.match(/(?:under|below|less than|<=?)\s*(?:rs\.?|₹)?\s*(\d+)/i);
   const maxPrice = priceMatch ? Number(priceMatch[1]) : null;
@@ -616,10 +624,44 @@ function buildFallbackMoodRecommendations(query, menuItems) {
   const qWithoutNegSweet = q.replace(/\b(less|low|no|not|without)\s+(sweet|sugar)\b/gi, '');
   const wantsWarm = /\b(warm|hot|sad|low|cozy|comfort|rain|tired|hug|soothing|chill|sick)\b/i.test(q);
   const wantsCold = /\b(cold|iced|ice|refresh|summer|cool|frappe|chilled)\b/i.test(q);
-  const wantsSweet = /\b(sweet|chocolate|cake|dessert|brownie|treat|sugar|craving|mood)\b/i.test(qWithoutNegSweet);
+  const wantsSweet = /\b(sweet|chocolate|cake|dessert|brownie|treat|sugar|indulgent)\b/i.test(qWithoutNegSweet);
   const wantsSavory = /\b(hungry|meal|lunch|dinner|snack|savory|spicy|sandwich|panini|savoury|bread)\b/i.test(q);
   const wantsCaffeine = /\b(coffee|espresso|caffeine|awake|focus|work|study|strong|boost)\b/i.test(q);
   const wantsQuick = /\b(quick|fast|hurry|rush|minutes)\b/i.test(q);
+  const mentionsSpecificItem = active.some((m) =>
+    m.name
+      .toLowerCase()
+      .split(/\s+/)
+      .some((w) => w.length >= 4 && latestLower.includes(w))
+  );
+
+  // Ask genuinely helpful clarifying questions before pushing menu cards when intent is vague or rejected
+  if (isRejection) {
+    return {
+      engine: 'smart-concierge',
+      reply: 'Got it — let us switch directions! Would you rather go for something chilled & refreshing, a savory grilled bite, or a sweet dessert?',
+      follow_up_chips: ['Chilled & refreshing', 'Warm savory bite', 'Rich chocolate treat', 'Light & less sweet'],
+      recommendations: [],
+    };
+  }
+
+  const hasClearTaste = wantsWarm || wantsCold || wantsSweet || wantsSavory || maxPrice !== null || mentionsSpecificItem;
+  if (!hasClearTaste) {
+    if (wantsCaffeine) {
+      return {
+        engine: 'smart-concierge',
+        reply: 'Nice, coffee sounds good! Do you want it steaming hot or over ice — and bold espresso or creamy & caramel?',
+        follow_up_chips: ['Hot & creamy', 'Iced & caramel', 'Bold & less sweet', 'Oat milk latte'],
+        recommendations: [],
+      };
+    }
+    return {
+      engine: 'smart-concierge',
+      reply: "Hey! Before I pick for you — are you in the mood for a warm cozy sip, something iced & refreshing, or a bite to eat?",
+      follow_up_chips: ['Warm & cozy drink', 'Iced & refreshing', 'Savory panini or toast', 'Sweet pastry or cake'],
+      recommendations: [],
+    };
+  }
 
   let candidates = active.filter((item) => {
     if (maxPrice !== null && Number(item.price) > maxPrice) return false;
@@ -672,11 +714,11 @@ function buildFallbackMoodRecommendations(query, menuItems) {
     else if (wantsCold) reason = `Chilled pick-me-up ready in ~${item.prep_minutes || 3} mins`;
     else if (wantsSweet) reason = `Rich treat to lift your mood`;
     else if (wantsSavory) reason = `Freshly toasted & satisfying counter bite`;
-    const suggested_custom = inferCustomPref(query, item);
+    const suggested_custom = inferCustomPref(mergedQuery || latestQuery, item);
     return { item_id: item.id, reason, ...(suggested_custom ? { suggested_custom } : {}) };
   });
 
-  let reply = 'Here are a few freshly crafted picks from our counter for you.';
+  let reply = 'Here are a few picks tailored to what you asked for — let me know if you want to tweak milk, sweetness, or swap vibes.';
   if (wantsWarm && /\b(sad|low|tired|hug)\b/i.test(q)) {
     reply = 'Sending warmth your way — these cozy comfort picks from the counter should help.';
   } else if (wantsWarm) {
@@ -692,6 +734,7 @@ function buildFallbackMoodRecommendations(query, menuItems) {
   return {
     engine: 'smart-concierge',
     reply,
+    follow_up_chips: ['Something lighter', 'Pair with a snack'],
     recommendations: picks,
   };
 }
@@ -720,15 +763,17 @@ async function recommendMenuByMood({ query, menuItems, cartItemIds = [], history
     : [];
 
   const systemPrompt = [
-    'You are Garix, a warm, witty, genuinely helpful AI Barista & Cafe Concierge for Garix Brew & Bite.',
-    'Talk like a real human café host having a live conversation—remember prior messages in the chat and adapt naturally (e.g., if they say "something cheaper" or "iced instead", refine based on earlier turns).',
+    'You are Garix, a warm, genuinely attentive human Barista & Cafe Concierge for Garix Brew & Bite.',
+    'Talk naturally like a real barista across turns. ALWAYS understand the customer BEFORE recommending items!',
     'Menu catalog (ONLY reference items & exact prices from this list; NEVER invent items):',
     JSON.stringify(compactMenu),
     cartItemIds.length > 0 ? `Customer currently has in bag (item IDs): ${JSON.stringify(cartItemIds)}` : '',
-    'Rules:',
-    '- Write a concise, conversational reply (1-2 short warm sentences, natural tone, no robotic boilerplate).',
-    '- Set recommendations to 1-3 matching items when suggesting or refining dishes; you may return [] if they are just saying hi, thanking you, or asking a pure question about an item already discussed.',
-    '- When the user asks for dietary/brew preferences (dairy-free/oat milk, almond milk, less sweet/no sugar, extra shot, light ice, extra crisp), set suggested_custom { primary, secondary }.',
+    'Conversation Rules:',
+    '- NEVER dump product suggestions on every message without understanding the user first.',
+    '- When the user is vague, just browsing, saying hi, asking "what should I order?", "recommend something", giving only a broad category (like just "coffee" or "food"), or rejecting previous picks ("no", "nope", "not really", "something else"): DO NOT recommend any items yet — set recommendations to [] and ask ONE short, natural clarifying question (about hot vs iced, coffee vs chocolate/bakery/savory, sweetness, milk preference, or budget).',
+    '- Also include 2-4 crisp short quick-answer buttons in follow_up_chips (under 28 chars each, e.g. ["Hot & creamy", "Iced & refreshing", "Warm savory bite", "Sweet treat"]) whenever asking a question or narrowing choices.',
+    '- ONLY set recommendations to 1-3 matching items once the user gives specific taste/temperature/dish/dietary cues (either in this message or answered across conversation history).',
+    '- When the user mentions dietary/brew preferences (dairy-free/oat milk, almond milk, less sweet/no sugar, extra shot, light ice, extra crisp), set suggested_custom { primary, secondary }.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -746,10 +791,14 @@ async function recommendMenuByMood({ query, menuItems, cartItemIds = [], history
       const filtered = (llmRes.parsed.recommendations || [])
         .filter((r) => validIds.has(r.item_id))
         .slice(0, 4);
+      const chips = Array.isArray(llmRes.parsed.follow_up_chips)
+        ? llmRes.parsed.follow_up_chips.map((c) => String(c).trim()).filter(Boolean).slice(0, 4)
+        : [];
       return {
         engine: llmRes.engine,
         provider: llmRes.provider,
         reply: llmRes.parsed.reply,
+        follow_up_chips: chips,
         recommendations: filtered,
       };
     }
@@ -757,14 +806,17 @@ async function recommendMenuByMood({ query, menuItems, cartItemIds = [], history
     console.error('LLM chat error, using context-aware fallback:', err.message);
   }
 
-  // Merge prior user turn context when running offline without an API key
-  const mergedUserQuery = [
-    ...cleanHistory.filter((h) => h.role === 'user').slice(-2).map((h) => h.text),
-    String(query || '').trim(),
-  ]
-    .filter(Boolean)
-    .join(' ');
-  return buildFallbackMoodRecommendations(mergedUserQuery, activeItems);
+  // Merge prior user turn context when running offline without an API key (skip old context if rejecting)
+  const latestTrimmed = String(query || '').trim();
+  const mergedUserQuery = /^(no+|nah|nope|not really|something else)/i.test(latestTrimmed)
+    ? latestTrimmed
+    : [
+        ...cleanHistory.filter((h) => h.role === 'user').slice(-2).map((h) => h.text),
+        latestTrimmed,
+      ]
+        .filter(Boolean)
+        .join(' ');
+  return buildFallbackMoodRecommendations(latestTrimmed, activeItems, mergedUserQuery);
 }
 
 const AutoWriteSchema = z.object({

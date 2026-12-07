@@ -46,6 +46,7 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   picks?: AiPick[];
+  quickReplies?: string[];
 }
 
 export function BottomDockNav({
@@ -161,8 +162,11 @@ export function BottomDockNav({
       const assistantMsg: ChatMessage = {
         id: `a_${Date.now()}`,
         role: 'assistant',
-        text: res?.reply || 'Here are my picks for you!',
+        text: res?.reply || 'Tell me a bit more about what sounds good right now!',
         picks: resolved,
+        quickReplies: Array.isArray(res?.follow_up_chips)
+          ? res.follow_up_chips.map(String).filter(Boolean).slice(0, 4)
+          : [],
       };
       setChatMessages((prev) => [...prev, assistantMsg]);
     } catch {
@@ -484,11 +488,7 @@ export function BottomDockNav({
                       </span>
                       <div className="rounded-2xl rounded-tl-sm bg-white border border-[#E8D8C8] px-3.5 py-2.5 shadow-sm">
                         <p className="text-xs sm:text-sm text-[#2C1A11] leading-relaxed">
-                          Hey! Tell me your vibe or what you&rsquo;re craving — like{' '}
-                          <span className="italic text-[#9E532E]">
-                            &ldquo;something warm &amp; comforting after a busy day&rdquo;
-                          </span>{' '}
-                          — and we can chat through the best picks.
+                          Hey! Are you in the mood for a warm sip, something iced &amp; refreshing, or a bite to eat?
                         </p>
                       </div>
                     </div>
@@ -514,7 +514,7 @@ export function BottomDockNav({
                 ) : !trimmedQuery && showingAiView ? (
                   /* Multi-Turn Conversation Thread View (session-persisted) */
                   <div className="space-y-3">
-                    {chatMessages.map((msg) =>
+                    {chatMessages.map((msg, msgIdx) =>
                       msg.role === 'user' ? (
                         <div key={msg.id} className="flex justify-end">
                           <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#2C1A11] text-white px-3.5 py-2.5 text-xs sm:text-sm shadow-sm">
@@ -533,6 +533,24 @@ export function BottomDockNav({
                               </p>
                             </div>
                           </div>
+
+                          {msgIdx === chatMessages.length - 1 &&
+                            !aiLoading &&
+                            msg.quickReplies &&
+                            msg.quickReplies.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pl-9">
+                                {msg.quickReplies.map((chip) => (
+                                  <button
+                                    key={chip}
+                                    type="button"
+                                    onClick={() => handleAskAi(chip)}
+                                    className="px-3 py-1.5 rounded-full bg-white hover:bg-[#EFE2D5] border border-[#E3CCB6] text-xs font-medium text-[#56321F] shadow-sm transition active:scale-95"
+                                  >
+                                    {chip}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
 
                           {msg.picks && msg.picks.length > 0 && (
                             <div className="space-y-2 pl-1">

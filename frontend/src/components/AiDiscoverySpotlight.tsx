@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, SendHorizontal, SlidersHorizontal, Sparkles, X } from 'lucide-react';
@@ -60,19 +60,19 @@ const FEATURE_TILES = [
   {
     id: 'dishes',
     label: 'Find Dishes',
-    prompt: 'Show me your signature dishes and bakery pairings',
+    prefill: "I'm looking for a dish with ",
     icon: ClocheDishIcon,
   },
   {
     id: 'mood',
     label: 'Filter by Mood',
-    prompt: 'Recommend something based on my mood — warm, cozy, or iced',
+    prefill: "I'm in the mood for ",
     icon: SlidersHorizontal,
   },
   {
     id: 'picks',
     label: 'Get Recommendations',
-    prompt: 'What are your top barista picks right now?',
+    prefill: 'Recommend me something ',
     icon: Sparkles,
   },
 ] as const;
@@ -90,6 +90,8 @@ export function AiDiscoverySpotlight({
   const [dismissed, setDismissed] = useState(false);
   const [visible, setVisible] = useState(false);
   const [cravingInput, setCravingInput] = useState('');
+  const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!enabled || dismissed) {
@@ -109,10 +111,26 @@ export function AiDiscoverySpotlight({
     setDismissed(true);
   }, []);
 
+  const handleTilePrefill = useCallback((tileId: string, prefill: string) => {
+    setSelectedTileId(tileId);
+    setCravingInput(prefill);
+    window.requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      try {
+        el.setSelectionRange(prefill.length, prefill.length);
+      } catch {
+        // Ignore selection errors on unsupported inputs
+      }
+    });
+  }, []);
+
   const launchWithPrompt = useCallback(
     (prompt?: string) => {
       const clean = (prompt ?? cravingInput).trim();
       setCravingInput('');
+      setSelectedTileId(null);
       dismissSpotlight();
       onTryAi(clean || undefined);
     },
@@ -211,10 +229,11 @@ export function AiDiscoverySpotlight({
               <span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#D5BCAA]" />
             </div>
 
-            {/* Three Clickable Feature Tiles in One Compact Row */}
+            {/* Three Clickable Feature Tiles (Prefill Input on Tap) */}
             <div className="mt-6 w-full grid grid-cols-3 gap-2.5 sm:gap-3">
               {FEATURE_TILES.map((tile, idx) => {
                 const Icon = tile.icon;
+                const isSelected = selectedTileId === tile.id;
                 return (
                   <motion.button
                     key={tile.id}
@@ -222,8 +241,13 @@ export function AiDiscoverySpotlight({
                     initial={reduceMotion ? false : { opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.28, delay: 0.1 + idx * 0.05, ease: CAFE_EASE }}
-                    onClick={() => launchWithPrompt(tile.prompt)}
-                    className="group rounded-2xl bg-[#FFFDF9]/95 hover:bg-white border border-[#EAD9C8] hover:border-[#C77D4E]/75 px-2 py-3.5 sm:py-4 flex flex-col items-center justify-center gap-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_12px_26px_-14px_rgba(86,50,31,0.22)] transition hover:-translate-y-0.5 active:scale-[0.97]"
+                    onClick={() => handleTilePrefill(tile.id, tile.prefill)}
+                    aria-pressed={isSelected}
+                    className={`group rounded-2xl px-2 py-3.5 sm:py-4 flex flex-col items-center justify-center gap-2 transition hover:-translate-y-0.5 active:scale-[0.97] ${
+                      isSelected
+                        ? 'bg-white border border-[#9E532E] ring-2 ring-[#9E532E]/20 shadow-[inset_0_0_14px_rgba(181,106,63,0.14),0_12px_26px_-14px_rgba(86,50,31,0.28)]'
+                        : 'bg-[#FFFDF9]/95 hover:bg-white border border-[#EAD9C8] hover:border-[#C77D4E]/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_12px_26px_-14px_rgba(86,50,31,0.22)]'
+                    }`}
                   >
                     <Icon
                       className="w-6 h-6 text-[#9E532E] group-hover:scale-105 transition-transform"
@@ -255,9 +279,13 @@ export function AiDiscoverySpotlight({
                 </span>
 
                 <input
+                  ref={inputRef}
                   type="text"
                   value={cravingInput}
-                  onChange={(e) => setCravingInput(e.target.value)}
+                  onChange={(e) => {
+                    setCravingInput(e.target.value);
+                    if (!e.target.value) setSelectedTileId(null);
+                  }}
                   placeholder="What are you craving today?"
                   className="flex-1 min-w-0 bg-transparent font-aiSans text-[13px] sm:text-[14px] font-medium text-[#2C1A11] placeholder:text-[#8E7666] focus:outline-none"
                   aria-label="What are you craving today?"
