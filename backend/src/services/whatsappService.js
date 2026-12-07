@@ -44,9 +44,14 @@ function buildReceiptMessage({ cafeName, order }) {
     .join('\n');
 
   const noteLine = order.notes ? `\n📝 Note: ${order.notes}` : '';
+  const whereBadge = order.table_no ? ` · Table #${order.table_no}` : '';
+  const prepLine = order.table_no ? `⏱ Serving to *Table #${order.table_no}* in *~${order.estimated_minutes} mins*` : `⏱ Est. Pickup: *~${order.estimated_minutes} mins*`;
+  const readyLine = order.table_no
+    ? `We'll message you right here as soon as your order leaves for *Table #${order.table_no}*!`
+    : `We'll message you right here as soon as *Token #${order.token_no}* is ready at the counter!`;
 
   return [
-    `✅ *Order Confirmed — Token #${order.token_no}*`,
+    `✅ *Order Confirmed — Token #${order.token_no}${whereBadge}*`,
     `Hi ${order.customer_name}, thanks for ordering at *${cafeName}*!`,
     '',
     `🧾 *Order Details:*`,
@@ -54,15 +59,21 @@ function buildReceiptMessage({ cafeName, order }) {
     noteLine,
     '',
     `💳 Paid: *₹${Number(order.total_amount).toFixed(0)}* (${order.payment_provider === 'razorpay' ? 'Verified Online' : 'UPI Sandbox'})`,
-    `⏱ Est. Pickup: *~${order.estimated_minutes} mins*`,
+    prepLine,
     '',
-    `We'll message you right here as soon as *Token #${order.token_no}* is ready at the counter!`,
+    readyLine,
   ]
     .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
     .join('\n');
 }
 
 function buildReadyMessage({ cafeName, order }) {
+  if (order.table_no) {
+    return [
+      `🔔 *Token #${order.token_no} (Table #${order.table_no}) is READY!*`,
+      `Hi ${order.customer_name}, your order from *${cafeName}* is freshly prepared and heading to *Table #${order.table_no}* now.`,
+    ].join('\n');
+  }
   return [
     `🔔 *Token #${order.token_no} is READY!*`,
     `Hi ${order.customer_name}, your order from *${cafeName}* is hot & ready at the pickup counter.`,

@@ -32,6 +32,7 @@ export default function MenuPage() {
     primaryActiveOrder,
     handleOpenOrderPass,
     completedOrder,
+    tableNo,
   } = useMenuStore();
 
   const [highlightedProductId, setHighlightedProductId] = useState<number | null>(null);
@@ -109,6 +110,7 @@ export default function MenuPage() {
       <WelcomeHero
         cafeName={cafe.cafe_name}
         estimatedMinutes={eta.estimatedMinutes}
+        tableNo={tableNo}
         primaryActiveOrder={primaryActiveOrder}
         reduceMotion={reduceMotion}
         scrollY={scrollY}

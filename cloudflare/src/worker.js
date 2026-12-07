@@ -243,7 +243,7 @@ async function predictQueueEta(env, candidateItems = []) {
 
 async function getOrderWithDetails(env, orderId) {
   const order = await env.DB.prepare(
-    `SELECT id, token_no, order_date, customer_name, whatsapp_number, notes,
+    `SELECT id, token_no, table_no, order_date, customer_name, whatsapp_number, notes,
             total_amount, estimated_minutes, payment_status, payment_provider,
             payment_order_id, payment_id, status, whatsapp_receipt_status,
             whatsapp_ready_status, paid_at, ready_at, completed_at, created_at
@@ -286,9 +286,16 @@ function buildReceiptMessage(cafeName, order) {
     .map((i) => `• ${i.qty}x ${i.name} — ₹${Number(i.price) * i.qty}`)
     .join('\n');
   const noteLine = order.notes ? `\n📝 Note: ${order.notes}` : '';
+  const whereBadge = order.table_no ? ` · Table #${order.table_no}` : '';
+  const prepLine = order.table_no
+    ? `⏱ Serving to *Table #${order.table_no}* in *~${order.estimated_minutes} mins*`
+    : `⏱ Est. Pickup: *~${order.estimated_minutes} mins*`;
+  const readyLine = order.table_no
+    ? `We'll message you right here as soon as your order leaves for *Table #${order.table_no}*!`
+    : `We'll message you right here as soon as *Token #${order.token_no}* is ready at the counter!`;
 
   return [
-    `✅ *Order Confirmed — Token #${order.token_no}*`,
+    `✅ *Order Confirmed — Token #${order.token_no}${whereBadge}*`,
     `Hi ${order.customer_name}, thanks for ordering at *${cafeName}*!`,
     '',
     `🧾 *Order Details:*`,
@@ -296,15 +303,21 @@ function buildReceiptMessage(cafeName, order) {
     noteLine,
     '',
     `💳 Paid: *₹${Number(order.total_amount).toFixed(0)}* (${order.payment_provider === 'razorpay' ? 'Verified Online' : 'UPI Sandbox'})`,
-    `⏱ Est. Pickup: *~${order.estimated_minutes} mins*`,
+    prepLine,
     '',
-    `We'll message you right here as soon as *Token #${order.token_no}* is ready at the counter!`,
+    readyLine,
   ]
     .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
     .join('\n');
 }
 
 function buildReadyMessage(cafeName, order) {
+  if (order.table_no) {
+    return [
+      `🔔 *Token #${order.token_no} (Table #${order.table_no}) is READY!*`,
+      `Hi ${order.customer_name}, your order from *${cafeName}* is freshly prepared and heading to *Table #${order.table_no}* now.`,
+    ].join('\n');
+  }
   return [
     `🔔 *Token #${order.token_no} is READY!*`,
     `Hi ${order.customer_name}, your order from *${cafeName}* is hot & ready at the pickup counter.`,
@@ -1179,7 +1192,7 @@ async function handleApi(request, url, env, ctx) {
 
   if (pathname === '/api/orders/kitchen' && method === 'GET') {
     const { results: orders } = await env.DB.prepare(
-      `SELECT id, token_no, order_date, customer_name, whatsapp_number, notes,
+      `SELECT id, token_no, table_no, order_date, customer_name, whatsapp_number, notes,
               total_amount, estimated_minutes, status, paid_at, ready_at, created_at
        FROM orders
        WHERE payment_status = 'paid' AND status IN ('queued', 'preparing', 'ready')
@@ -1188,14 +1201,13 @@ async function handleApi(request, url, env, ctx) {
 
     if (orders.length === 0) return jsonResponse([]);
 
-    const ids = orders.map((o) => o.id);
-    const ph = ids.map(() => '?').join(',');
     const { results: items } = await env.DB.prepare(
-      `SELECT order_id, menu_item_id, item_name AS name, unit_price AS price, qty
-       FROM order_items WHERE order_id IN (${ph}) ORDER BY id ASC`
-    )
-      .bind(...ids)
-      .all();
+      `SELECT oi.order_id, oi.menu_item_id, oi.item_name AS name, oi.unit_price AS price, oi.qty
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       WHERE o.payment_status = 'paid' AND o.status IN ('queued', 'preparing', 'ready')
+       ORDER BY oi.id ASC`
+    ).all();
 
     const byOrder = new Map();
     for (const i of items) {
@@ -1218,6 +1230,14 @@ async function handleApi(request, url, env, ctx) {
     const cleanName = String(body.customer_name || '').trim();
     const normalizedPhone = normalizeWhatsAppNumber(body.whatsapp_number);
     const items = body.items;
+    const parsedTableNo =
+      body.table_no !== undefined && body.table_no !== null && String(body.table_no).trim() !== ''
+        ? Number.parseInt(String(body.table_no), 10)
+        : null;
+    const validTableNo =
+      Number.isInteger(parsedTableNo) && parsedTableNo > 0 && parsedTableNo <= 200
+        ? parsedTableNo
+        : null;
 
     if (cleanName.length < 2) return jsonResponse({ error: 'Please enter your name' }, 400);
     if (normalizedPhone.length < 10) return jsonResponse({ error: 'Please enter a valid 10-digit WhatsApp number' }, 400);
@@ -1262,10 +1282,10 @@ async function handleApi(request, url, env, ctx) {
 
     const createdOrder = await env.DB.prepare(
       `INSERT INTO orders
-         (order_date, customer_name, whatsapp_number, notes, total_amount, estimated_minutes, payment_status, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', 'awaiting_payment') RETURNING *`
+         (order_date, table_no, customer_name, whatsapp_number, notes, total_amount, estimated_minutes, payment_status, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'awaiting_payment') RETURNING *`
     )
-      .bind(orderDate, cleanName, normalizedPhone, String(body.notes || '').trim(), totalAmount, eta.estimatedMinutes)
+      .bind(orderDate, validTableNo, cleanName, normalizedPhone, String(body.notes || '').trim(), totalAmount, eta.estimatedMinutes)
       .first();
 
     await env.DB.batch(
@@ -1313,6 +1333,7 @@ async function handleApi(request, url, env, ctx) {
     return jsonResponse(
       {
         orderId: createdOrder.id,
+        tableNo: validTableNo,
         amount: totalAmount,
         estimatedMinutes: eta.estimatedMinutes,
         ordersAhead: eta.ordersAhead,
@@ -1492,6 +1513,33 @@ async function handleApi(request, url, env, ctx) {
     return s;
   };
 
+  const tableCompleteMatch = pathname.match(/^\/api\/orders\/table\/(\d+)\/complete$/);
+  if (tableCompleteMatch && method === 'PUT') {
+    const tableNo = Number(tableCompleteMatch[1]);
+    if (!Number.isInteger(tableNo) || tableNo <= 0) {
+      return jsonResponse({ error: 'Valid table number is required' }, 400);
+    }
+    const completedAt = new Date().toISOString();
+    const { results: updatedRows } = await env.DB.prepare(
+      `UPDATE orders
+       SET status = 'completed', completed_at = COALESCE(completed_at, ?)
+       WHERE table_no = ? AND payment_status = 'paid' AND status IN ('queued', 'preparing', 'ready')
+       RETURNING id`
+    )
+      .bind(completedAt, tableNo)
+      .all();
+
+    await broadcastEvent(env, 'kitchen', 'table-completed', {
+      table_no: tableNo,
+      completedCount: (updatedRows || []).length,
+    });
+    for (const row of updatedRows || []) {
+      const full = await getOrderWithDetails(env, row.id);
+      if (full) await broadcastEvent(env, `order:${row.id}`, 'order-updated', full);
+    }
+    return jsonResponse({ table_no: tableNo, completedCount: (updatedRows || []).length });
+  }
+
   if (pathname === '/api/orders/export' && method === 'GET') {
     const format = (url.searchParams.get('format') || 'json').toLowerCase();
     const type = (url.searchParams.get('type') || 'orders').toLowerCase();
@@ -1500,7 +1548,7 @@ async function handleApi(request, url, env, ctx) {
     const to = url.searchParams.get('to') || today;
 
     const { results: orders } = await env.DB.prepare(
-      `SELECT id, token_no, order_date, customer_name, whatsapp_number, notes,
+      `SELECT id, token_no, table_no, order_date, customer_name, whatsapp_number, notes,
               total_amount, payment_status, payment_provider, payment_id, status,
               paid_at, ready_at, completed_at, created_at
        FROM orders
@@ -1590,13 +1638,14 @@ async function handleApi(request, url, env, ctx) {
 
     if (format === 'csv') {
       const header =
-        'order_id,token_no,order_date,paid_at,customer_name,whatsapp_number,sku_code,item_name,category,qty,unit_price,line_total,order_total,payment_provider,payment_id,status,kitchen_notes';
+        'order_id,token_no,service_target,order_date,paid_at,customer_name,whatsapp_number,sku_code,item_name,category,qty,unit_price,line_total,order_total,payment_provider,payment_id,status,kitchen_notes';
       const lines = [];
       for (const ord of enriched) {
+        const targetLabel = ord.table_no ? `Table #${ord.table_no}` : 'Counter';
         if (ord.items.length === 0) {
           lines.push(
             [
-              ord.id, ord.token_no || ord.id, ord.order_date, ord.paid_at || ord.created_at,
+              ord.id, ord.token_no || ord.id, targetLabel, ord.order_date, ord.paid_at || ord.created_at,
               ord.customer_name, ord.whatsapp_number, '', '', '', 0, 0, 0,
               ord.total_amount, ord.payment_provider || '', ord.payment_id || '', ord.status, ord.notes || '',
             ].map(csvCell).join(',')
@@ -1605,7 +1654,7 @@ async function handleApi(request, url, env, ctx) {
           for (const li of ord.items) {
             lines.push(
               [
-                ord.id, ord.token_no || ord.id, ord.order_date, ord.paid_at || ord.created_at,
+                ord.id, ord.token_no || ord.id, targetLabel, ord.order_date, ord.paid_at || ord.created_at,
                 ord.customer_name, ord.whatsapp_number, li.sku_code, li.item_name, li.category,
                 li.qty, li.unit_price, li.line_total, ord.total_amount,
                 ord.payment_provider || '', ord.payment_id || '', ord.status, ord.notes || '',
@@ -2212,13 +2261,25 @@ async function handleApi(request, url, env, ctx) {
   // SETTINGS ROUTES
   if (pathname === '/api/settings' && method === 'GET') {
     const settings = await env.DB.prepare(
-      'SELECT cafe_name, tagline, upi_id, ai_upsells_enabled, updated_at FROM cafe_settings WHERE id = 1'
+      'SELECT cafe_name, tagline, upi_id, ai_upsells_enabled, service_mode, table_count, updated_at FROM cafe_settings WHERE id = 1'
     ).first();
     const origin = url.origin;
     return jsonResponse({
       ...(settings
-        ? { ...settings, ai_upsells_enabled: Boolean(settings.ai_upsells_enabled) }
-        : { cafe_name: 'Garix Brew & Bite', tagline: 'Scan · Pay · Pick Up at Counter', upi_id: 'garixcafe@upi', ai_upsells_enabled: true }),
+        ? {
+            ...settings,
+            ai_upsells_enabled: Boolean(settings.ai_upsells_enabled),
+            service_mode: settings.service_mode || 'hybrid',
+            table_count: Number(settings.table_count || 8),
+          }
+        : {
+            cafe_name: 'Garix Brew & Bite',
+            tagline: 'Scan · Pay · Pick Up at Counter',
+            upi_id: 'garixcafe@upi',
+            ai_upsells_enabled: true,
+            service_mode: 'hybrid',
+            table_count: 8,
+          }),
       orderUrl: `${env.APP_PUBLIC_URL || origin}/menu`,
       capabilities: {
         database: 'cloudflare-d1',
@@ -2231,24 +2292,40 @@ async function handleApi(request, url, env, ctx) {
 
   if (pathname === '/api/settings' && method === 'PUT') {
     const body = await request.json();
+    const validMode = ['counter', 'table', 'hybrid'].includes(String(body.service_mode || '').toLowerCase())
+      ? String(body.service_mode).toLowerCase()
+      : null;
+    const parsedCount =
+      body.table_count !== undefined && body.table_count !== null
+        ? Math.max(1, Math.min(100, Number.parseInt(String(body.table_count), 10) || 8))
+        : null;
     const updated = await env.DB.prepare(
       `UPDATE cafe_settings
        SET cafe_name = COALESCE(?, cafe_name),
            tagline = COALESCE(?, tagline),
            upi_id = COALESCE(?, upi_id),
            ai_upsells_enabled = COALESCE(?, ai_upsells_enabled),
+           service_mode = COALESCE(?, service_mode),
+           table_count = COALESCE(?, table_count),
            updated_at = CURRENT_TIMESTAMP
        WHERE id = 1
-       RETURNING cafe_name, tagline, upi_id, ai_upsells_enabled, updated_at`
+       RETURNING cafe_name, tagline, upi_id, ai_upsells_enabled, service_mode, table_count, updated_at`
     )
       .bind(
         body.cafe_name !== undefined ? String(body.cafe_name).trim() : null,
         body.tagline !== undefined ? String(body.tagline).trim() : null,
         body.upi_id !== undefined ? String(body.upi_id).trim() : null,
-        body.ai_upsells_enabled !== undefined ? (body.ai_upsells_enabled ? 1 : 0) : null
+        body.ai_upsells_enabled !== undefined ? (body.ai_upsells_enabled ? 1 : 0) : null,
+        validMode,
+        parsedCount
       )
       .first();
-    return jsonResponse({ ...updated, ai_upsells_enabled: Boolean(updated.ai_upsells_enabled) });
+    return jsonResponse({
+      ...updated,
+      ai_upsells_enabled: Boolean(updated.ai_upsells_enabled),
+      service_mode: updated.service_mode || 'hybrid',
+      table_count: Number(updated.table_count || 8),
+    });
   }
 
   if (pathname === '/api/settings/qr' && method === 'GET') {

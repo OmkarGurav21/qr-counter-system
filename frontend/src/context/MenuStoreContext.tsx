@@ -33,6 +33,33 @@ export type DockTab = 'orders' | 'ai' | 'categories' | null;
 const CUSTOMER_STORAGE_KEY = 'garix_counter_customer';
 const CART_STORAGE_KEY = 'garix_counter_cart_v1';
 const CUSTOM_STORAGE_KEY = 'garix_counter_custom_v1';
+const TABLE_STORAGE_KEY = 'garix_counter_table_v1';
+
+function readInitialTableNo(): number | null {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('table');
+    if (raw !== null) {
+      const normalized = raw.trim().toLowerCase();
+      if (!normalized || normalized === 'counter' || normalized === '0' || normalized === 'none') {
+        sessionStorage.removeItem(TABLE_STORAGE_KEY);
+        return null;
+      }
+      const parsed = Number(normalized);
+      if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 200) {
+        sessionStorage.setItem(TABLE_STORAGE_KEY, String(parsed));
+        return parsed;
+      }
+    }
+    const saved = sessionStorage.getItem(TABLE_STORAGE_KEY);
+    if (saved) {
+      const parsed = Number(saved);
+      if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 200) return parsed;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return null;
+}
 
 export function formatDisplayPhone(raw = '') {
   const digits = String(raw).replace(/\D/g, '');
@@ -88,6 +115,8 @@ interface MenuStoreContextValue {
   handleReorderItems: (order: any) => void;
   completedOrder: any;
   handleNewOrder: () => void;
+  tableNo: number | null;
+  setTableNo: (table: number | null) => void;
 }
 
 const MenuStoreContext = createContext<MenuStoreContextValue | null>(null);
@@ -131,6 +160,21 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
   const [pendingAiQuery, setPendingAiQuery] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [tableNo, setTableNoState] = useState<number | null>(readInitialTableNo);
+
+  const setTableNo = (next: number | null) => {
+    const valid =
+      next !== null && Number.isInteger(Number(next)) && Number(next) >= 1 && Number(next) <= 200
+        ? Number(next)
+        : null;
+    setTableNoState(valid);
+    try {
+      if (valid) sessionStorage.setItem(TABLE_STORAGE_KEY, String(valid));
+      else sessionStorage.removeItem(TABLE_STORAGE_KEY);
+    } catch {
+      // Ignore storage error
+    }
+  };
 
   const searchOpen = activeDockTab === 'ai';
   const setSearchOpen = (open: boolean) => setActiveDockTab(open ? 'ai' : null);
@@ -486,6 +530,7 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
         customer_name: customerName.trim(),
         whatsapp_number: whatsappNumber.trim(),
         notes: combinedNotes,
+        table_no: tableNo,
         items: cartItems.map((item) => ({
           menu_item_id: item.id,
           qty: item.qty,
@@ -601,6 +646,8 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
     handleReorderItems,
     completedOrder,
     handleNewOrder,
+    tableNo,
+    setTableNo,
   };
 
   return (
@@ -741,7 +788,7 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
             <div className="sticky top-0 bg-[#FAF3EC]/95 backdrop-blur border-b border-[#E8D8C8] px-6 py-4 flex items-center justify-between z-10">
               <div>
                 <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#9E532E]">
-                  Express Counter Checkout
+                  {tableNo ? `Table #${tableNo} Order` : 'Express Counter Checkout'}
                 </span>
                 <h2 className="font-display font-bold text-lg text-[#2C1A11]">
                   Confirm Order &amp; WhatsApp
@@ -917,7 +964,8 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
               <div className="flex items-center gap-2 text-xs text-[#7D6657]">
                 <ChefHat className="w-4 h-4 text-[#9E532E] shrink-0" />
                 <span>
-                  Kitchen starts immediately after payment · Est. pickup{' '}
+                  Kitchen starts immediately after payment ·{' '}
+                  {tableNo ? `Serve to Table #${tableNo}` : 'Est. pickup'}{' '}
                   <strong className="text-[#2C1A11]">~{eta.estimatedMinutes} mins</strong>
                 </span>
               </div>
@@ -930,6 +978,8 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
                 <span>
                   {submitting
                     ? 'Creating Payment Session…'
+                    : tableNo
+                    ? `Pay ₹${totalAmount.toFixed(0)} · Serve Table #${tableNo}`
                     : `Pay ₹${totalAmount.toFixed(0)} & Get Token`}
                 </span>
                 {!submitting && <ArrowRight className="w-4 h-4" />}

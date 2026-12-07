@@ -16,6 +16,7 @@ gsap.registerPlugin(ScrollTrigger);
 interface WelcomeHeroProps {
   cafeName: string;
   estimatedMinutes: number;
+  tableNo?: number | null;
   primaryActiveOrder: any;
   reduceMotion: boolean;
   scrollY: number;
@@ -27,6 +28,7 @@ interface WelcomeHeroProps {
 export function WelcomeHero({
   cafeName,
   estimatedMinutes,
+  tableNo,
   primaryActiveOrder,
   reduceMotion,
   scrollY,
@@ -125,10 +127,17 @@ export function WelcomeHero({
           </p>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 border border-[#E8D8C8] px-3 py-1.5 text-xs font-semibold text-[#2C1A11] shadow-sm font-tabular shrink-0">
-          <Clock className="w-3.5 h-3.5 text-[#9E532E]" />
-          <span>~{estimatedMinutes}m</span>
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {tableNo && (
+            <span className="inline-flex items-center rounded-full bg-[#56321F] text-[#FAF3EC] px-3 py-1.5 text-xs font-mono font-bold shadow-sm">
+              Table #{tableNo}
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 border border-[#E8D8C8] px-3 py-1.5 text-xs font-semibold text-[#2C1A11] shadow-sm font-tabular shrink-0">
+            <Clock className="w-3.5 h-3.5 text-[#9E532E]" />
+            <span>~{estimatedMinutes}m</span>
+          </span>
+        </div>
       </div>
 
       {/* Slim Active Order Live Banner (only when customer has an active order) */}
@@ -141,9 +150,12 @@ export function WelcomeHero({
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-2 h-2 rounded-full bg-emerald-400 pulse-dot shrink-0" />
             <p className="text-xs font-semibold truncate">
-              Token #{primaryActiveOrder.token_no || primaryActiveOrder.id} ·{' '}
+              Token #{primaryActiveOrder.token_no || primaryActiveOrder.id}
+              {primaryActiveOrder.table_no ? ` · Table #${primaryActiveOrder.table_no}` : ''} ·{' '}
               {primaryActiveOrder.status === 'ready'
-                ? 'Ready at Counter'
+                ? primaryActiveOrder.table_no
+                  ? `Ready for Table #${primaryActiveOrder.table_no}`
+                  : 'Ready at Counter'
                 : primaryActiveOrder.status === 'preparing'
                 ? 'Being Crafted'
                 : 'Queued'}

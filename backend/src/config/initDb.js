@@ -206,6 +206,8 @@ async function ensureSchema({ seed = true } = {}) {
         tagline VARCHAR(200) NOT NULL DEFAULT 'Scan · Pay · Pick Up at Counter',
         upi_id VARCHAR(120) DEFAULT 'garixcafe@upi',
         ai_upsells_enabled BOOLEAN DEFAULT true,
+        service_mode VARCHAR(20) DEFAULT 'hybrid',
+        table_count INTEGER DEFAULT 8,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
 
@@ -225,6 +227,7 @@ async function ensureSchema({ seed = true } = {}) {
       CREATE TABLE IF NOT EXISTS orders (
         id SERIAL PRIMARY KEY,
         token_no INTEGER,
+        table_no INTEGER,
         order_date VARCHAR(10) NOT NULL,
         customer_name VARCHAR(100) NOT NULL,
         whatsapp_number VARCHAR(20) NOT NULL,
@@ -274,13 +277,16 @@ async function ensureSchema({ seed = true } = {}) {
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
 
-      CREATE TABLE IF NOT EXISTS whatsapp_auth_state (
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_whatsapp_auth ON whatsapp_auth_state(key_id);
         key_id VARCHAR(200) PRIMARY KEY,
         value_json TEXT NOT NULL,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
 
       CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_date_token ON orders(order_date, token_no);
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS table_no INTEGER;
+      ALTER TABLE cafe_settings ADD COLUMN IF NOT EXISTS service_mode VARCHAR(20) DEFAULT 'hybrid';
+      ALTER TABLE cafe_settings ADD COLUMN IF NOT EXISTS table_count INTEGER DEFAULT 8;
     `);
   } else {
     await db.execRaw(`
@@ -290,6 +296,8 @@ async function ensureSchema({ seed = true } = {}) {
         tagline TEXT NOT NULL DEFAULT 'Scan · Pay · Pick Up at Counter',
         upi_id TEXT DEFAULT 'garixcafe@upi',
         ai_upsells_enabled INTEGER DEFAULT 1,
+        service_mode TEXT DEFAULT 'hybrid',
+        table_count INTEGER DEFAULT 8,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP
       );
 
@@ -309,6 +317,7 @@ async function ensureSchema({ seed = true } = {}) {
       CREATE TABLE IF NOT EXISTS orders (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         token_no INTEGER,
+        table_no INTEGER,
         order_date TEXT NOT NULL,
         customer_name TEXT NOT NULL,
         whatsapp_number TEXT NOT NULL,
@@ -366,6 +375,17 @@ async function ensureSchema({ seed = true } = {}) {
 
       CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_date_token ON orders(order_date, token_no);
     `);
+    for (const stmt of [
+      'ALTER TABLE orders ADD COLUMN table_no INTEGER',
+      "ALTER TABLE cafe_settings ADD COLUMN service_mode TEXT DEFAULT 'hybrid'",
+      'ALTER TABLE cafe_settings ADD COLUMN table_count INTEGER DEFAULT 8',
+    ]) {
+      try {
+        await db.execRaw(stmt);
+      } catch {
+        // Column already exists
+      }
+    }
   }
 
   // Ensure default cafe_settings row exists

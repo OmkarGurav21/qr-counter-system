@@ -69,6 +69,8 @@ function Admin() {
     tagline: 'Scan · Pay · Pick Up at Counter',
     upi_id: 'garixcafe@upi',
     ai_upsells_enabled: true,
+    service_mode: 'hybrid',
+    table_count: 8,
     orderUrl: `${window.location.origin}/menu`,
   });
 
@@ -116,6 +118,7 @@ function Admin() {
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [qrTargetUrl, setQrTargetUrl] = useState(`${window.location.origin}/menu`);
   const qrWrapRef = useRef(null);
+  const tableQrRefs = useRef({});
 
   // AI Digest & WhatsApp Outbox state
   const [digestData, setDigestData] = useState(null);
@@ -426,6 +429,8 @@ function Admin() {
         tagline: settings.tagline,
         upi_id: settings.upi_id,
         ai_upsells_enabled: settings.ai_upsells_enabled,
+        service_mode: settings.service_mode || 'hybrid',
+        table_count: Math.min(Math.max(Number(settings.table_count) || 8, 1), 100),
       });
       setSettings((prev) => ({ ...prev, ...updated }));
       setSettingsSaved(true);
@@ -883,6 +888,91 @@ function Admin() {
                 </tbody>
               </table>
             </div>
+
+            {settings.service_mode !== 'counter' && (
+              <div className="lg:col-span-2 bg-white rounded-3xl p-6 border border-stone-200 shadow-sm space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9E532E] font-bold">
+                      Table-Wise QR Standees
+                    </span>
+                    <h3 className="font-display font-bold text-xl text-[#2C1A11]">
+                      Generate &amp; Download Table QR Codes (1 –{' '}
+                      {Math.min(Math.max(Number(settings.table_count) || 8, 1), 50)})
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Each QR pre-binds the customer session to that table number (e.g.{' '}
+                      <code>?table=4</code>) and routes orders to Kitchen Table Bills.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="no-print inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold transition"
+                  >
+                    <Printer className="w-4 h-4" />
+                    Print All Standees
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                  {Array.from(
+                    { length: Math.min(Math.max(Number(settings.table_count) || 8, 1), 50) },
+                    (_, i) => i + 1
+                  ).map((tableNo) => {
+                    const baseMenuUrl = String(qrTargetUrl || `${window.location.origin}/menu`).split('?')[0];
+                    const tableUrl = `${baseMenuUrl}?table=${tableNo}`;
+                    return (
+                      <div
+                        key={tableNo}
+                        className="rounded-2xl border border-[#E8D8C8] bg-[#FAF3EC]/50 p-4 flex flex-col items-center text-center"
+                      >
+                        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-full bg-[#56321F] text-[#FAF3EC] mb-3">
+                          Table #{tableNo}
+                        </span>
+                        <div
+                          ref={(el) => {
+                            if (el) tableQrRefs.current[tableNo] = el;
+                          }}
+                          className="p-2.5 bg-white rounded-2xl border border-[#E8D8C8] shadow-sm mb-3"
+                        >
+                          <QRCodeCanvas value={tableUrl} size={132} level="M" />
+                        </div>
+                        <p className="font-mono text-[10px] text-stone-500 truncate max-w-full mb-3">
+                          ?table={tableNo}
+                        </p>
+                        <div className="flex items-center gap-2 w-full no-print">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const canvas = tableQrRefs.current[tableNo]?.querySelector('canvas');
+                              if (!canvas) return;
+                              const link = document.createElement('a');
+                              link.download = `table-${tableNo}-qr.png`;
+                              link.href = canvas.toDataURL('image/png');
+                              link.click();
+                            }}
+                            className="flex-1 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-800 flex items-center justify-center gap-1 transition"
+                          >
+                            <Download className="w-3 h-3" />
+                            PNG
+                          </button>
+                          <a
+                            href={tableUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-700 flex items-center justify-center transition"
+                            title={`Open Table #${tableNo} menu`}
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1041,6 +1131,15 @@ function Admin() {
                             <span className="font-mono font-bold text-sm text-[#2C1A11]">
                               #{ord.token_no || ord.id}
                             </span>
+                            <span
+                              className={`font-mono text-[10px] px-2 py-0.5 rounded-full uppercase font-semibold ${
+                                ord.table_no
+                                  ? 'bg-amber-50 text-[#9E532E] border border-amber-200'
+                                  : 'bg-stone-100 text-stone-600'
+                              }`}
+                            >
+                              {ord.table_no ? `Table #${ord.table_no}` : 'Counter'}
+                            </span>
                             <span className="font-semibold text-stone-800">{ord.customer_name}</span>
                             <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 uppercase">
                               {ord.status}
@@ -1102,6 +1201,91 @@ function Admin() {
                 </div>
               </div>
             </div>
+
+            {settings.service_mode !== 'counter' && (
+              <div className="lg:col-span-2 bg-white rounded-3xl p-6 border border-stone-200 shadow-sm space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9E532E] font-bold">
+                      Table-Wise QR Standees
+                    </span>
+                    <h3 className="font-display font-bold text-xl text-[#2C1A11]">
+                      Generate &amp; Download Table QR Codes (1 –{' '}
+                      {Math.min(Math.max(Number(settings.table_count) || 8, 1), 50)})
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Each QR pre-binds the customer session to that table number (e.g.{' '}
+                      <code>?table=4</code>) and routes orders to Kitchen Table Bills.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="no-print inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold transition"
+                  >
+                    <Printer className="w-4 h-4" />
+                    Print All Standees
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                  {Array.from(
+                    { length: Math.min(Math.max(Number(settings.table_count) || 8, 1), 50) },
+                    (_, i) => i + 1
+                  ).map((tableNo) => {
+                    const baseMenuUrl = String(qrTargetUrl || `${window.location.origin}/menu`).split('?')[0];
+                    const tableUrl = `${baseMenuUrl}?table=${tableNo}`;
+                    return (
+                      <div
+                        key={tableNo}
+                        className="rounded-2xl border border-[#E8D8C8] bg-[#FAF3EC]/50 p-4 flex flex-col items-center text-center"
+                      >
+                        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-full bg-[#56321F] text-[#FAF3EC] mb-3">
+                          Table #{tableNo}
+                        </span>
+                        <div
+                          ref={(el) => {
+                            if (el) tableQrRefs.current[tableNo] = el;
+                          }}
+                          className="p-2.5 bg-white rounded-2xl border border-[#E8D8C8] shadow-sm mb-3"
+                        >
+                          <QRCodeCanvas value={tableUrl} size={132} level="M" />
+                        </div>
+                        <p className="font-mono text-[10px] text-stone-500 truncate max-w-full mb-3">
+                          ?table={tableNo}
+                        </p>
+                        <div className="flex items-center gap-2 w-full no-print">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const canvas = tableQrRefs.current[tableNo]?.querySelector('canvas');
+                              if (!canvas) return;
+                              const link = document.createElement('a');
+                              link.download = `table-${tableNo}-qr.png`;
+                              link.href = canvas.toDataURL('image/png');
+                              link.click();
+                            }}
+                            className="flex-1 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-800 flex items-center justify-center gap-1 transition"
+                          >
+                            <Download className="w-3 h-3" />
+                            PNG
+                          </button>
+                          <a
+                            href={tableUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-700 flex items-center justify-center transition"
+                            title={`Open Table #${tableNo} menu`}
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1318,6 +1502,39 @@ function Admin() {
                   className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs font-mono"
                 />
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-600 mb-1">
+                    QR Service Mode
+                  </label>
+                  <select
+                    value={settings.service_mode || 'hybrid'}
+                    onChange={(e) => setSettings({ ...settings, service_mode: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm bg-white"
+                  >
+                    <option value="hybrid">Hybrid (Counter + Table QR)</option>
+                    <option value="counter">Counter Pickup Only</option>
+                    <option value="table">Table Dine-In Only</option>
+                  </select>
+                </div>
+                {settings.service_mode !== 'counter' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-600 mb-1">
+                      Number of Tables
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={settings.table_count ?? 8}
+                      onChange={(e) =>
+                        setSettings({ ...settings, table_count: Number(e.target.value) || 1 })
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-sm font-mono"
+                    />
+                  </div>
+                )}
+              </div>
               <label className="flex items-center gap-2.5 text-sm font-medium pt-1">
                 <input
                   type="checkbox"
@@ -1399,6 +1616,91 @@ function Admin() {
                 </div>
               </div>
             </div>
+
+            {settings.service_mode !== 'counter' && (
+              <div className="lg:col-span-2 bg-white rounded-3xl p-6 border border-stone-200 shadow-sm space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9E532E] font-bold">
+                      Table-Wise QR Standees
+                    </span>
+                    <h3 className="font-display font-bold text-xl text-[#2C1A11]">
+                      Generate &amp; Download Table QR Codes (1 –{' '}
+                      {Math.min(Math.max(Number(settings.table_count) || 8, 1), 50)})
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Each QR pre-binds the customer session to that table number (e.g.{' '}
+                      <code>?table=4</code>) and routes orders to Kitchen Table Bills.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="no-print inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold transition"
+                  >
+                    <Printer className="w-4 h-4" />
+                    Print All Standees
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                  {Array.from(
+                    { length: Math.min(Math.max(Number(settings.table_count) || 8, 1), 50) },
+                    (_, i) => i + 1
+                  ).map((tableNo) => {
+                    const baseMenuUrl = String(qrTargetUrl || `${window.location.origin}/menu`).split('?')[0];
+                    const tableUrl = `${baseMenuUrl}?table=${tableNo}`;
+                    return (
+                      <div
+                        key={tableNo}
+                        className="rounded-2xl border border-[#E8D8C8] bg-[#FAF3EC]/50 p-4 flex flex-col items-center text-center"
+                      >
+                        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-full bg-[#56321F] text-[#FAF3EC] mb-3">
+                          Table #{tableNo}
+                        </span>
+                        <div
+                          ref={(el) => {
+                            if (el) tableQrRefs.current[tableNo] = el;
+                          }}
+                          className="p-2.5 bg-white rounded-2xl border border-[#E8D8C8] shadow-sm mb-3"
+                        >
+                          <QRCodeCanvas value={tableUrl} size={132} level="M" />
+                        </div>
+                        <p className="font-mono text-[10px] text-stone-500 truncate max-w-full mb-3">
+                          ?table={tableNo}
+                        </p>
+                        <div className="flex items-center gap-2 w-full no-print">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const canvas = tableQrRefs.current[tableNo]?.querySelector('canvas');
+                              if (!canvas) return;
+                              const link = document.createElement('a');
+                              link.download = `table-${tableNo}-qr.png`;
+                              link.href = canvas.toDataURL('image/png');
+                              link.click();
+                            }}
+                            className="flex-1 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-800 flex items-center justify-center gap-1 transition"
+                          >
+                            <Download className="w-3 h-3" />
+                            PNG
+                          </button>
+                          <a
+                            href={tableUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-700 flex items-center justify-center transition"
+                            title={`Open Table #${tableNo} menu`}
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1692,6 +1994,91 @@ function Admin() {
                 )}
               </div>
             </div>
+
+            {settings.service_mode !== 'counter' && (
+              <div className="lg:col-span-2 bg-white rounded-3xl p-6 border border-stone-200 shadow-sm space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9E532E] font-bold">
+                      Table-Wise QR Standees
+                    </span>
+                    <h3 className="font-display font-bold text-xl text-[#2C1A11]">
+                      Generate &amp; Download Table QR Codes (1 –{' '}
+                      {Math.min(Math.max(Number(settings.table_count) || 8, 1), 50)})
+                    </h3>
+                    <p className="text-xs text-stone-500 mt-0.5">
+                      Each QR pre-binds the customer session to that table number (e.g.{' '}
+                      <code>?table=4</code>) and routes orders to Kitchen Table Bills.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="no-print inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold transition"
+                  >
+                    <Printer className="w-4 h-4" />
+                    Print All Standees
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                  {Array.from(
+                    { length: Math.min(Math.max(Number(settings.table_count) || 8, 1), 50) },
+                    (_, i) => i + 1
+                  ).map((tableNo) => {
+                    const baseMenuUrl = String(qrTargetUrl || `${window.location.origin}/menu`).split('?')[0];
+                    const tableUrl = `${baseMenuUrl}?table=${tableNo}`;
+                    return (
+                      <div
+                        key={tableNo}
+                        className="rounded-2xl border border-[#E8D8C8] bg-[#FAF3EC]/50 p-4 flex flex-col items-center text-center"
+                      >
+                        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-full bg-[#56321F] text-[#FAF3EC] mb-3">
+                          Table #{tableNo}
+                        </span>
+                        <div
+                          ref={(el) => {
+                            if (el) tableQrRefs.current[tableNo] = el;
+                          }}
+                          className="p-2.5 bg-white rounded-2xl border border-[#E8D8C8] shadow-sm mb-3"
+                        >
+                          <QRCodeCanvas value={tableUrl} size={132} level="M" />
+                        </div>
+                        <p className="font-mono text-[10px] text-stone-500 truncate max-w-full mb-3">
+                          ?table={tableNo}
+                        </p>
+                        <div className="flex items-center gap-2 w-full no-print">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const canvas = tableQrRefs.current[tableNo]?.querySelector('canvas');
+                              if (!canvas) return;
+                              const link = document.createElement('a');
+                              link.download = `table-${tableNo}-qr.png`;
+                              link.href = canvas.toDataURL('image/png');
+                              link.click();
+                            }}
+                            className="flex-1 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-800 flex items-center justify-center gap-1 transition"
+                          >
+                            <Download className="w-3 h-3" />
+                            PNG
+                          </button>
+                          <a
+                            href={tableUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-700 flex items-center justify-center transition"
+                            title={`Open Table #${tableNo} menu`}
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </main>

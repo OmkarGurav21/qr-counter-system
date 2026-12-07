@@ -20,7 +20,7 @@ function safeParseJson(str, fallback = []) {
 
 async function getOrderWithDetails(orderId) {
   const { rows: orders } = await db.query(
-    `SELECT id, token_no, order_date, customer_name, whatsapp_number, notes,
+    `SELECT id, token_no, table_no, order_date, customer_name, whatsapp_number, notes,
             total_amount, estimated_minutes, payment_status, payment_provider,
             payment_order_id, payment_id, status, whatsapp_receipt_status,
             whatsapp_ready_status, paid_at, ready_at, completed_at, created_at
@@ -118,7 +118,7 @@ router.get('/whatsapp-logs', async (req, res) => {
 router.get('/kitchen', async (req, res) => {
   try {
     const { rows: orders } = await db.query(
-      `SELECT id, token_no, order_date, customer_name, whatsapp_number, notes,
+      `SELECT id, token_no, table_no, order_date, customer_name, whatsapp_number, notes,
               total_amount, estimated_minutes, status, paid_at, ready_at, created_at
        FROM orders
        WHERE payment_status = 'paid' AND status IN ('queued', 'preparing', 'ready')
@@ -161,9 +161,17 @@ router.get('/kitchen', async (req, res) => {
 
 // POST /api/orders/checkout - Create unpaid order & payment session (not sent to kitchen yet)
 router.post('/checkout', async (req, res) => {
-  const { customer_name, whatsapp_number, notes = '', items } = req.body;
+  const { customer_name, whatsapp_number, notes = '', items, table_no } = req.body;
   const cleanName = String(customer_name || '').trim();
   const normalizedPhone = normalizeWhatsAppNumber(whatsapp_number);
+  const parsedTableNo =
+    table_no !== undefined && table_no !== null && String(table_no).trim() !== ''
+      ? Number.parseInt(String(table_no), 10)
+      : null;
+  const validTableNo =
+    Number.isInteger(parsedTableNo) && parsedTableNo > 0 && parsedTableNo <= 200
+      ? parsedTableNo
+      : null;
 
   if (!cleanName || cleanName.length < 2) {
     return res.status(400).json({ error: 'Please enter your name' });
@@ -218,11 +226,12 @@ router.post('/checkout', async (req, res) => {
     const createdOrder = await db.transaction(async (tx) => {
       const { rows } = await tx.query(
         `INSERT INTO orders
-           (order_date, customer_name, whatsapp_number, notes, total_amount, estimated_minutes, payment_status, status)
-         VALUES ($1, $2, $3, $4, $5, $6, 'pending', 'awaiting_payment')
+           (order_date, table_no, customer_name, whatsapp_number, notes, total_amount, estimated_minutes, payment_status, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', 'awaiting_payment')
          RETURNING *`,
         [
           orderDate,
+          validTableNo,
           cleanName,
           normalizedPhone,
           String(notes || '').trim(),
@@ -258,6 +267,7 @@ router.post('/checkout', async (req, res) => {
 
     res.status(201).json({
       orderId: createdOrder.id,
+      tableNo: validTableNo,
       amount: totalAmount,
       estimatedMinutes: eta.estimatedMinutes,
       ordersAhead: eta.ordersAhead,
@@ -432,6 +442,39 @@ function csvCell(val) {
   return s;
 }
 
+// PUT /api/orders/table/:tableNo/complete - Mark all active paid orders for a table as completed/served
+router.put('/table/:tableNo/complete', async (req, res) => {
+  const tableNo = Number.parseInt(req.params.tableNo, 10);
+  if (!Number.isInteger(tableNo) || tableNo <= 0) {
+    return res.status(400).json({ error: 'Valid table number is required' });
+  }
+
+  try {
+    const completedAt = new Date().toISOString();
+    const { rows } = await db.query(
+      `UPDATE orders
+       SET status = 'completed', completed_at = COALESCE(completed_at, $1)
+       WHERE table_no = $2 AND payment_status = 'paid' AND status IN ('queued', 'preparing', 'ready')
+       RETURNING id`,
+      [completedAt, tableNo]
+    );
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to('kitchen').emit('table-completed', { table_no: tableNo, completedCount: rows.length });
+      for (const row of rows) {
+        const full = await getOrderWithDetails(row.id);
+        if (full) io.to(`order:${row.id}`).emit('order-updated', full);
+      }
+    }
+
+    res.json({ table_no: tableNo, completedCount: rows.length });
+  } catch (err) {
+    console.error('Error settling table orders:', err);
+    res.status(500).json({ error: 'Failed to settle table orders' });
+  }
+});
+
 // GET /api/orders/export - POS / Tally / Vyapar / Inventory compatible export (CSV or JSON)
 router.get('/export', async (req, res) => {
   const format = String(req.query.format || 'json').toLowerCase();
@@ -442,7 +485,7 @@ router.get('/export', async (req, res) => {
 
   try {
     const { rows: orders } = await db.query(
-      `SELECT id, token_no, order_date, customer_name, whatsapp_number, notes,
+      `SELECT id, token_no, table_no, order_date, customer_name, whatsapp_number, notes,
               total_amount, payment_status, payment_provider, payment_id, status,
               paid_at, ready_at, completed_at, created_at
        FROM orders
@@ -526,14 +569,16 @@ router.get('/export', async (req, res) => {
 
     if (format === 'csv') {
       const header =
-        'order_id,token_no,order_date,paid_at,customer_name,whatsapp_number,sku_code,item_name,category,qty,unit_price,line_total,order_total,payment_provider,payment_id,status,kitchen_notes';
+        'order_id,token_no,service_target,order_date,paid_at,customer_name,whatsapp_number,sku_code,item_name,category,qty,unit_price,line_total,order_total,payment_provider,payment_id,status,kitchen_notes';
       const lines = [];
       for (const ord of enriched) {
+        const targetLabel = ord.table_no ? `Table #${ord.table_no}` : 'Counter';
         if (ord.items.length === 0) {
           lines.push(
             [
               ord.id,
               ord.token_no || ord.id,
+              targetLabel,
               ord.order_date,
               ord.paid_at || ord.created_at,
               ord.customer_name,
@@ -559,6 +604,7 @@ router.get('/export', async (req, res) => {
               [
                 ord.id,
                 ord.token_no || ord.id,
+                targetLabel,
                 ord.order_date,
                 ord.paid_at || ord.created_at,
                 ord.customer_name,

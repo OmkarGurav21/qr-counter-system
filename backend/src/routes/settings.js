@@ -26,13 +26,15 @@ function resolvePublicMenuUrl(req) {
 router.get('/', async (req, res) => {
   try {
     const { rows } = await db.query(
-      'SELECT cafe_name, tagline, upi_id, ai_upsells_enabled, updated_at FROM cafe_settings WHERE id = 1'
+      'SELECT cafe_name, tagline, upi_id, ai_upsells_enabled, service_mode, table_count, updated_at FROM cafe_settings WHERE id = 1'
     );
     const settings = rows[0] || {
       cafe_name: 'Garix Brew & Bite',
       tagline: 'Scan · Pay · Pick Up at Counter',
       upi_id: 'garixcafe@upi',
       ai_upsells_enabled: true,
+      service_mode: 'hybrid',
+      table_count: 8,
     };
 
     const orderUrl = resolvePublicMenuUrl(req);
@@ -40,6 +42,8 @@ router.get('/', async (req, res) => {
 
     res.json({
       ...settings,
+      service_mode: settings.service_mode || 'hybrid',
+      table_count: Number(settings.table_count || 8),
       orderUrl,
       capabilities: {
         database: dialect,
@@ -56,7 +60,14 @@ router.get('/', async (req, res) => {
 
 // PUT /api/settings - Update cafe branding & settings
 router.put('/', async (req, res) => {
-  const { cafe_name, tagline, upi_id, ai_upsells_enabled } = req.body || {};
+  const { cafe_name, tagline, upi_id, ai_upsells_enabled, service_mode, table_count } = req.body || {};
+  const validMode = ['counter', 'table', 'hybrid'].includes(String(service_mode || '').toLowerCase())
+    ? String(service_mode).toLowerCase()
+    : null;
+  const parsedCount =
+    table_count !== undefined && table_count !== null
+      ? Math.max(1, Math.min(100, Number.parseInt(String(table_count), 10) || 8))
+      : null;
 
   try {
     const { rows } = await db.query(
@@ -65,14 +76,18 @@ router.put('/', async (req, res) => {
            tagline = COALESCE($2, tagline),
            upi_id = COALESCE($3, upi_id),
            ai_upsells_enabled = COALESCE($4, ai_upsells_enabled),
+           service_mode = COALESCE($5, service_mode),
+           table_count = COALESCE($6, table_count),
            updated_at = CURRENT_TIMESTAMP
        WHERE id = 1
-       RETURNING cafe_name, tagline, upi_id, ai_upsells_enabled, updated_at`,
+       RETURNING cafe_name, tagline, upi_id, ai_upsells_enabled, service_mode, table_count, updated_at`,
       [
         cafe_name !== undefined ? String(cafe_name).trim() : null,
         tagline !== undefined ? String(tagline).trim() : null,
         upi_id !== undefined ? String(upi_id).trim() : null,
         ai_upsells_enabled !== undefined ? Boolean(ai_upsells_enabled) : null,
+        validMode,
+        parsedCount,
       ]
     );
     res.json(rows[0]);

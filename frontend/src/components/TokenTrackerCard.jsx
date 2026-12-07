@@ -236,11 +236,22 @@ function TokenTrackerCard({ initialOrder, cafeName = 'Garix Brew & Bite', onNewO
                   {order.token_no || order.id}
                 </span>
               </div>
+              {order.table_no && (
+                <div className="mt-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 font-mono text-xs font-bold uppercase tracking-[0.14em]">
+                    Table #{order.table_no}
+                  </span>
+                </div>
+              )}
               <p className="mt-2 text-sm font-semibold opacity-95">
                 {isReady
-                  ? 'Ready now — please collect at the counter!'
+                  ? order.table_no
+                    ? `Ready now — bringing to Table #${order.table_no}!`
+                    : 'Ready now — please collect at the counter!'
                   : isCompleted
                   ? 'Order collected. Enjoy every sip!'
+                  : order.table_no
+                  ? `Hi ${order.customer_name}, kitchen queued your order for Table #${order.table_no}.`
                   : `Hi ${order.customer_name}, kitchen has queued your order.`}
               </p>
 

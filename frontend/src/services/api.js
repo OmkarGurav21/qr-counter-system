@@ -51,6 +51,8 @@ export const updateOrderStatus = async (orderId, status) =>
   (await api.put(`/orders/${orderId}/status`, { status })).data;
 export const updateOrderNotes = async (orderId, notes) =>
   (await api.put(`/orders/${orderId}/notes`, { notes })).data;
+export const completeTableOrders = async (tableNo) =>
+  (await api.put(`/orders/table/${tableNo}/complete`)).data;
 export const exportOrdersBilling = async ({ from, to, type = 'orders', format = 'json' } = {}) =>
   (await api.get('/orders/export', { params: { from, to, type, format } })).data;
 export const getOrdersExportUrl = ({ from, to, type = 'orders', format = 'csv' } = {}) => {

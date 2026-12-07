@@ -17,6 +17,7 @@ import {
   getKitchenOrders,
   updateOrderStatus,
   updateOrderNotes,
+  completeTableOrders,
 } from '../services/api';
 import { subscribeRoom } from '../services/realtime';
 import {
@@ -66,8 +67,9 @@ function parseKitchenNoteTags(rawNotes = '') {
 }
 
 function buildKotCopyText(order) {
+  const targetLabel = order.table_no ? `Table #${order.table_no}` : 'Counter Pickup';
   const lines = [
-    `KOT TOKEN #${order.token_no || order.id} | ${order.customer_name}`,
+    `KOT TOKEN #${order.token_no || order.id} | ${targetLabel} | ${order.customer_name}`,
     `Time: ${new Date(order.paid_at || order.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })} | Total: Rs.${Number(order.total_amount).toFixed(0)}`,
     '---',
     ...(order.items || []).map((i) => `${i.qty}x ${i.name} (GRX-${String(i.menu_item_id || i.id).padStart(3, '0')})`),
@@ -78,6 +80,82 @@ function buildKotCopyText(order) {
   return lines.join('\n');
 }
 
+function buildTableBills(orders) {
+  const byTable = new Map();
+  for (const order of orders) {
+    const tNo = Number(order.table_no);
+    if (!Number.isInteger(tNo) || tNo <= 0) continue;
+
+    if (!byTable.has(tNo)) {
+      byTable.set(tNo, {
+        table_no: tNo,
+        orders: [],
+        tokens: [],
+        customers: new Set(),
+        itemsMap: new Map(),
+        grandTotal: 0,
+        queuedCount: 0,
+        preparingCount: 0,
+        readyCount: 0,
+        oldestCreatedAt: order.paid_at || order.created_at,
+      });
+    }
+    const group = byTable.get(tNo);
+    group.orders.push(order);
+    group.tokens.push(`#${order.token_no || order.id}`);
+    if (order.customer_name) group.customers.add(order.customer_name);
+    group.grandTotal += Number(order.total_amount || 0);
+    if (order.status === 'queued') group.queuedCount += 1;
+    else if (order.status === 'preparing') group.preparingCount += 1;
+    else if (order.status === 'ready') group.readyCount += 1;
+
+    const ts = order.paid_at || order.created_at;
+    if (new Date(ts).getTime() < new Date(group.oldestCreatedAt).getTime()) {
+      group.oldestCreatedAt = ts;
+    }
+
+    for (const item of order.items || []) {
+      const key = item.name;
+      const existing = group.itemsMap.get(key) || {
+        name: item.name,
+        qty: 0,
+        lineTotal: 0,
+      };
+      existing.qty += Number(item.qty || 1);
+      existing.lineTotal += Number(item.price_at_order || item.price || 0) * Number(item.qty || 1);
+      group.itemsMap.set(key, existing);
+    }
+  }
+
+  return Array.from(byTable.values())
+    .map((g) => ({
+      table_no: g.table_no,
+      orders: g.orders,
+      tokens: g.tokens,
+      customers: Array.from(g.customers),
+      consolidatedItems: Array.from(g.itemsMap.values()),
+      grandTotal: g.grandTotal,
+      queuedCount: g.queuedCount,
+      preparingCount: g.preparingCount,
+      readyCount: g.readyCount,
+      oldestCreatedAt: g.oldestCreatedAt,
+    }))
+    .sort((a, b) => a.table_no - b.table_no);
+}
+
+function buildTableBillCopyText(table) {
+  return [
+    `TABLE #${table.table_no} CONSOLIDATED BILL`,
+    `Tokens: ${table.tokens.join(', ')} | Guests: ${table.customers.join(', ') || 'Guest'}`,
+    '---',
+    ...table.consolidatedItems.map(
+      (i) => `${i.qty}x ${i.name}${i.lineTotal > 0 ? ` — Rs.${Math.round(i.lineTotal)}` : ''}`
+    ),
+    '---',
+    `GRAND TOTAL: Rs.${Math.round(table.grandTotal)}`,
+  ].join('\n');
+}
+
 function Kitchen() {
   const [orders, setOrders] = useState([]);
   const [connected, setConnected] = useState(false);
@@ -85,6 +163,8 @@ function Kitchen() {
   const [audioState, setAudioState] = useState('suspended');
   const [filter, setFilter] = useState('all');
   const [busyId, setBusyId] = useState(null);
+  const [busyTableNo, setBusyTableNo] = useState(null);
+  const [copiedTableNo, setCopiedTableNo] = useState(null);
   const [editingNoteId, setEditingNoteId] = useState(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNoteId, setSavingNoteId] = useState(null);
@@ -186,6 +266,9 @@ function Kitchen() {
             playSoundForOrderStatus(updated.status);
           }
         },
+        'table-completed': ({ table_no }) => {
+          setOrders((prev) => prev.filter((o) => Number(o.table_no) !== Number(table_no)));
+        },
       },
     });
   }, []);
@@ -244,6 +327,30 @@ function Kitchen() {
     }
     return orders;
   }, [orders, filter]);
+
+  const tableBills = useMemo(() => buildTableBills(orders), [orders]);
+
+  const handleSettleTable = async (tableNo) => {
+    try {
+      setBusyTableNo(tableNo);
+      await completeTableOrders(tableNo);
+      setOrders((prev) => prev.filter((o) => Number(o.table_no) !== Number(tableNo)));
+    } catch (err) {
+      console.error('Failed to settle table:', err);
+    } finally {
+      setBusyTableNo(null);
+    }
+  };
+
+  const handleCopyTableBill = async (table) => {
+    try {
+      await navigator.clipboard.writeText(buildTableBillCopyText(table));
+      setCopiedTableNo(table.table_no);
+      setTimeout(() => setCopiedTableNo(null), 1800);
+    } catch {
+      // Clipboard blocked fallback
+    }
+  };
 
   const prepTally = useMemo(() => {
     const map = new Map();
@@ -394,7 +501,8 @@ function Kitchen() {
           {[
             { id: 'all', label: `All Active (${orders.length})` },
             { id: 'prep', label: `In Kitchen (${counts.queued + counts.preparing})` },
-            { id: 'ready', label: `Ready at Counter (${counts.ready})` },
+            { id: 'ready', label: `Ready (${counts.ready})` },
+            { id: 'tables', label: `Table Bills (${tableBills.length})` },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -417,9 +525,120 @@ function Kitchen() {
         </div>
       </div>
 
-      {/* Tickets Grid */}
+      {/* Tickets Grid / Table Bills Grid */}
       <main className="max-w-7xl mx-auto mt-6">
-        {visibleOrders.length === 0 ? (
+        {filter === 'tables' ? (
+          tableBills.length === 0 ? (
+            <div className="bg-[#15171D] border border-white/10 rounded-[28px] h-80 flex flex-col items-center justify-center text-center p-6">
+              <div className="w-12 h-12 rounded-2xl bg-[#F7DEC4]/10 border border-[#F7DEC4]/25 text-[#F7DEC4] flex items-center justify-center mb-3.5">
+                <CheckCheck className="w-6 h-6" />
+              </div>
+              <p className="font-display text-xl text-stone-200 font-semibold">
+                No active table bills
+              </p>
+              <p className="text-xs text-stone-400 mt-1">
+                Orders placed via Table QR (?table=1, ?table=2…) group here automatically.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {tableBills.map((table) => {
+                const minsAgo = getMinutesAgo(table.oldestCreatedAt);
+                const allReady = table.queuedCount === 0 && table.preparingCount === 0;
+                return (
+                  <div
+                    key={table.table_no}
+                    className={`rounded-[28px] p-5 border flex flex-col justify-between transition-all ${
+                      allReady
+                        ? 'bg-[#0E2419] border-emerald-500/60'
+                        : 'bg-[#171920] border-[#F7DEC4]/50'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2 pb-4 border-b border-white/10">
+                        <div>
+                          <span className="inline-block text-[10px] font-mono uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-full font-bold bg-[#F7DEC4] text-[#17171A]">
+                            {table.orders.length} {table.orders.length === 1 ? 'ORDER' : 'ORDERS'} ·{' '}
+                            {table.tokens.join(', ')}
+                          </span>
+                          <div className="flex items-baseline gap-2.5 mt-2">
+                            <span className="font-display font-extrabold text-4xl text-white font-tabular tracking-tight">
+                              Table #{table.table_no}
+                            </span>
+                            <span className="text-sm font-medium text-stone-300 truncate max-w-[140px]">
+                              {table.customers.join(', ')}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <span className="inline-flex items-center gap-1 font-mono text-xs font-bold px-2.5 py-1 rounded-full bg-white/5 text-stone-300 font-tabular">
+                            <Clock className="w-3.5 h-3.5" />
+                            {minsAgo}m
+                          </span>
+                          <p className="font-mono font-bold text-base text-[#F7DEC4] mt-1.5 font-tabular">
+                            ₹{Math.round(table.grandTotal)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="py-4 space-y-2">
+                        {table.consolidatedItems.map((item) => (
+                          <div key={item.name} className="flex items-center justify-between text-sm font-medium">
+                            <span className="text-stone-100 truncate pr-2">{item.name}</span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="font-mono font-bold text-[#F7DEC4] bg-[#F7DEC4]/10 border border-[#F7DEC4]/20 px-2 py-0.5 rounded-full text-xs font-tabular">
+                                ×{item.qty}
+                              </span>
+                              {item.lineTotal > 0 && (
+                                <span className="font-mono text-xs text-stone-400 w-12 text-right font-tabular">
+                                  ₹{Math.round(item.lineTotal)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-white/10 space-y-2.5">
+                      <div className="flex items-center justify-between text-[11px] font-mono text-stone-400">
+                        <span>
+                          Q:{table.queuedCount} · P:{table.preparingCount} · R:{table.readyCount}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyTableBill(table)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 text-stone-200 border border-white/10 transition"
+                        >
+                          {copiedTableNo === table.table_no ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-400" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              Copy Bill
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSettleTable(table.table_no)}
+                        disabled={busyTableNo === table.table_no}
+                        className="w-full py-3.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-[#17171A] font-display font-bold text-sm transition flex items-center justify-center gap-2 disabled:opacity-50"
+                      >
+                        <CheckCheck className="w-4 h-4" />
+                        {busyTableNo === table.table_no ? 'Clearing Table…' : `Settle & Clear Table #${table.table_no}`}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : visibleOrders.length === 0 ? (
           <div className="bg-[#15171D] border border-white/10 rounded-[28px] h-80 flex flex-col items-center justify-center text-center p-6">
             <div className="w-12 h-12 rounded-2xl bg-[#F7DEC4]/10 border border-[#F7DEC4]/25 text-[#F7DEC4] flex items-center justify-center mb-3.5">
               <Flame className="w-6 h-6" />
@@ -455,17 +674,34 @@ function Kitchen() {
                     {/* Top Token Row */}
                     <div className="flex items-start justify-between gap-2 pb-4 border-b border-white/10">
                       <div>
-                        <span
-                          className={`inline-block text-[10px] font-mono uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-full font-bold ${
-                            isReady
-                              ? 'bg-emerald-400 text-[#0E1014]'
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-block text-[10px] font-mono uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-full font-bold ${
+                              isReady
+                                ? 'bg-emerald-400 text-[#0E1014]'
+                                : isPreparing
+                                ? 'bg-amber-300 text-[#0E1014]'
+                                : 'bg-[#F7DEC4] text-[#17171A]'
+                            }`}
+                          >
+                            {isReady
+                              ? order.table_no
+                                ? `READY · TABLE #${order.table_no}`
+                                : 'READY FOR PICKUP'
                               : isPreparing
-                              ? 'bg-amber-300 text-[#0E1014]'
-                              : 'bg-[#F7DEC4] text-[#17171A]'
-                          }`}
-                        >
-                          {isReady ? 'READY FOR PICKUP' : isPreparing ? 'PREPARING' : 'NEW PAID'}
-                        </span>
+                              ? 'PREPARING'
+                              : 'NEW PAID'}
+                          </span>
+                          <span
+                            className={`inline-block text-[10px] font-mono uppercase tracking-[0.12em] px-2.5 py-0.5 rounded-full font-bold ${
+                              order.table_no
+                                ? 'bg-white text-[#17171A]'
+                                : 'bg-white/10 text-stone-300'
+                            }`}
+                          >
+                            {order.table_no ? `TABLE #${order.table_no}` : 'COUNTER'}
+                          </span>
+                        </div>
                         <div className="flex items-baseline gap-2.5 mt-2">
                           <span className="font-display font-extrabold text-5xl text-white font-tabular tracking-tight">
                             #{order.token_no || order.id}
@@ -651,7 +887,9 @@ function Kitchen() {
                       <div className="space-y-2">
                         <div className="flex items-center justify-center gap-1.5 text-[11px] text-emerald-300 font-medium">
                           <MessageCircle className="w-3.5 h-3.5" />
-                          WhatsApp pickup alert dispatched
+                          {order.table_no
+                            ? `WhatsApp ready alert dispatched for Table #${order.table_no}`
+                            : 'WhatsApp pickup alert dispatched'}
                         </div>
                         <button
                           onClick={() => handleStatusChange(order.id, 'completed')}
