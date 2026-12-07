@@ -8,6 +8,7 @@ import { WelcomeHero } from '../components/WelcomeHero/WelcomeHero';
 import { CategoryContainer } from '../components/CategorySection/CategoryContainer';
 import { BottomDockNav } from '../components/BottomDock/BottomDockNav';
 import { FloatingCartBar } from '../components/Cart/FloatingCartBar';
+import { AiDiscoverySpotlight } from '../components/AiDiscoverySpotlight';
 import { FloatingBean3D, CounterSealStamp } from '../components/CafeArtwork';
 import type { MenuItem } from '../types/menu';
 
@@ -26,6 +27,8 @@ export default function MenuPage() {
     removeItem,
     openItemDetailSheet,
     openAiWithQuery,
+    activeDockTab,
+    checkoutOpen,
     primaryActiveOrder,
     handleOpenOrderPass,
     completedOrder,
@@ -157,6 +160,13 @@ export default function MenuPage() {
 
       {/* FLOATING ESPRESSO CART BAR (Docks above bottom navbar when bag > 0) */}
       <FloatingCartBar />
+
+      {/* FIRST-VISIT AI DISCOVERY SPOTLIGHT (Welcome Board Bar + Navbar Garix AI) */}
+      <AiDiscoverySpotlight
+        enabled={!loading && !completedOrder && !activeDockTab && !checkoutOpen}
+        reduceMotion={reduceMotion}
+        onTryAi={openAiWithQuery}
+      />
     </div>
   );
 }

@@ -180,13 +180,14 @@ export function WelcomeHero({
             </p>
 
             <form
+              data-ai-spotlight="hero-input"
               onSubmit={(e) => {
                 e.preventDefault();
                 const clean = heroPrompt.trim();
                 setHeroPrompt('');
                 onAskAiWithQuery(clean || undefined);
               }}
-              className="w-full rounded-2xl bg-white border border-[#DFCEBC] focus-within:border-[#9E532E] p-1.5 pl-3 shadow-[0_12px_28px_-12px_rgba(44,26,17,0.18)] flex items-center gap-2.5 transition"
+              className="w-full rounded-2xl bg-gradient-to-b from-white to-[#FFF9F2] border border-[#D4A17A]/50 focus-within:border-[#9E532E]/75 p-1.5 pl-3 shadow-[inset_0_0_16px_rgba(181,106,63,0.16),0_12px_28px_-12px_rgba(44,26,17,0.18)] flex items-center gap-2.5 transition"
             >
               <span className="w-8 h-8 rounded-xl bg-[#FBF2E8] border border-[#E5D3C0] text-[#2C1A11] flex items-center justify-center shrink-0">
                 <GarixAiMark className="w-5 h-5" sparkleClassName="w-2.5 h-2.5" strokeWidth={4} />
