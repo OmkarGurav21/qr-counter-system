@@ -452,7 +452,7 @@ export function BottomDockNav({
                       </span>
                     </div>
                     <p className="text-[11px] text-[#7D6657] truncate">
-                      Ask by mood, craving, or search any item
+                      Your AI barista · Ask anything
                     </p>
                   </div>
                 </div>
@@ -478,9 +478,9 @@ export function BottomDockNav({
                 </div>
               </div>
 
-              {/* Chat Feed / Matches */}
+              {/* Chat Feed (Conversation stays visible even while typing) */}
               <div ref={chatFeedRef} className="flex-1 overflow-y-auto hide-scrollbar p-4 space-y-3">
-                {!trimmedQuery && !showingAiView ? (
+                {!showingAiView ? (
                   <div className="space-y-4 py-1">
                     <div className="flex items-start gap-2.5 max-w-[92%]">
                       <span className="w-7 h-7 rounded-full bg-white border border-[#E5D3C0] text-[#2C1A11] flex items-center justify-center shrink-0 mt-0.5">
@@ -495,7 +495,7 @@ export function BottomDockNav({
 
                     <div className="pl-9 space-y-2">
                       <span className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#7D6657]">
-                        Try a quick mood
+                        Quick replies
                       </span>
                       <div className="flex flex-wrap gap-1.5">
                         {moodChips.map((chip) => (
@@ -510,9 +510,59 @@ export function BottomDockNav({
                         ))}
                       </div>
                     </div>
+
+                    {/* Optional quick item matches only when starting fresh and typing an actual item name */}
+                    {trimmedQuery.length >= 2 && matches.length > 0 && (
+                      <div className="pt-2 border-t border-[#E8D8C8]/70 space-y-2">
+                        <span className="px-1 block font-mono text-[10px] uppercase tracking-[0.14em] text-[#7D6657]">
+                          Quick menu matches
+                        </span>
+                        {matches.slice(0, 4).map((item) => {
+                          const qty = cart[item.id]?.qty || 0;
+                          return (
+                            <div
+                              key={item.id}
+                              className="rounded-2xl bg-white hover:bg-[#EFE2D5]/55 border border-[#EFE3D7] p-2.5 flex items-center justify-between gap-3 transition"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveDockTab(null);
+                                  onSelectProduct(item);
+                                }}
+                                className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                              >
+                                <div className="w-11 h-11 rounded-xl overflow-hidden bg-[#EFE2D5] shrink-0">
+                                  <CafeItemPhoto item={item} />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <p className="font-display font-bold text-sm text-[#2C1A11] truncate flex items-center gap-1">
+                                    <span className="truncate">{item.name}</span>
+                                    <ArrowUpRight className="w-3.5 h-3.5 text-[#9E532E] shrink-0" />
+                                  </p>
+                                  <p className="text-[11px] font-mono text-[#7D6657] truncate">
+                                    {item.category} · ₹{Number(item.price).toFixed(0)}
+                                  </p>
+                                </div>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => addItem(item)}
+                                className="h-8 px-3 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition active:scale-90"
+                                aria-label={`Add ${item.name} to bag`}
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>{qty > 0 ? qty : 'Add'}</span>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                ) : !trimmedQuery && showingAiView ? (
-                  /* Multi-Turn Conversation Thread View (session-persisted) */
+                ) : (
+                  /* Multi-Turn Conversation Thread View (always preserved while typing) */
                   <div className="space-y-3">
                     {chatMessages.map((msg, msgIdx) =>
                       msg.role === 'user' ? (
@@ -637,73 +687,6 @@ export function BottomDockNav({
                       </div>
                     )}
                   </div>
-                ) : (
-                  <div className="space-y-2">
-                    {matches.length === 0 ? (
-                      <div className="py-8 text-center space-y-1.5">
-                        <p className="font-display font-bold text-sm text-[#2C1A11]">
-                          No exact menu match for &ldquo;{trimmedQuery}&rdquo;
-                        </p>
-                        <p className="text-xs text-[#7D6657]">
-                          Tap <span className="font-semibold text-[#9E532E]">Send</span> below to ask
-                          Garix AI.
-                        </p>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="px-1 flex items-center justify-between">
-                          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#7D6657]">
-                            {matches.length} {matches.length === 1 ? 'Match' : 'Matches'}
-                          </span>
-                          <span className="font-mono text-[10px] text-[#9E8A7B]">
-                            Tap item or hit Send for AI
-                          </span>
-                        </div>
-
-                        {matches.map((item) => {
-                          const qty = cart[item.id]?.qty || 0;
-                          return (
-                            <div
-                              key={item.id}
-                              className="rounded-2xl bg-white hover:bg-[#EFE2D5]/55 border border-[#EFE3D7] p-2.5 flex items-center justify-between gap-3 transition"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveDockTab(null);
-                                  onSelectProduct(item);
-                                }}
-                                className="flex items-center gap-3 min-w-0 flex-1 text-left"
-                              >
-                                <div className="w-12 h-12 rounded-xl overflow-hidden bg-[#EFE2D5] shrink-0">
-                                  <CafeItemPhoto item={item} />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <p className="font-display font-bold text-sm text-[#2C1A11] truncate flex items-center gap-1">
-                                    <span className="truncate">{item.name}</span>
-                                    <ArrowUpRight className="w-3.5 h-3.5 text-[#9E532E] shrink-0" />
-                                  </p>
-                                  <p className="text-[11px] font-mono text-[#7D6657] truncate">
-                                    {item.category} · ₹{Number(item.price).toFixed(0)}
-                                  </p>
-                                </div>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => addItem(item)}
-                                className="h-8 px-3 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition active:scale-90"
-                                aria-label={`Add ${item.name} to bag`}
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                <span>{qty > 0 ? qty : 'Add'}</span>
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </>
-                    )}
-                  </div>
                 )}
               </div>
 
@@ -758,9 +741,9 @@ export function BottomDockNav({
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Ask Garix: “something warm & cozy”…"
+                    placeholder={showingAiView ? 'Reply to Garix…' : 'Ask Garix anything…'}
                     className="flex-1 bg-transparent text-xs sm:text-sm font-medium text-[#2C1A11] placeholder:text-[#9E8A7B] focus:outline-none"
-                    aria-label="Message Garix AI or search menu"
+                    aria-label="Message Garix AI"
                   />
                   {query && (
                     <button
