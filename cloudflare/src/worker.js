@@ -1832,22 +1832,133 @@ async function handleApi(request, url, env, ctx) {
       is_veg: Boolean(m.is_veg),
     }));
 
+    const latestLower = query.toLowerCase();
+    const priorUserTurns = history.filter((h) => h.role === 'user').length;
+    const isRejection =
+      /^(no+|nah|nope|not really|never mind|nvm|neither|none)\b/i.test(latestLower) ||
+      /\b(not that|don't want|dont want|something else|other options)\b/i.test(latestLower);
+
+    const buildScoredFallback = () => {
+      const mergedQ = isRejection
+        ? latestLower
+        : [
+            ...history.filter((h) => h.role === 'user').slice(-3).map((h) => h.text),
+            query,
+          ]
+            .join(' ')
+            .toLowerCase();
+      const priceMatch = mergedQ.match(/(?:under|below|less than|<=?)\s*(?:rs\.?|₹)?\s*(\d+)/i);
+      const maxPrice = priceMatch ? Number(priceMatch[1]) : null;
+      const vegOnly = /\b(veg|vegetarian|eggless)\b/i.test(mergedQ);
+      const qWithoutNegSweet = mergedQ.replace(/\b(less|low|no|not|without)\s+(sweet|sugar)\b/gi, '');
+      const wantsWarm = /\b(warm|hot|sad|low|cozy|comfort|rain|tired|hug|soothing|chill|sick)\b/i.test(mergedQ);
+      const wantsCold = /\b(cold|iced|ice|refresh|summer|cool|frappe|chilled)\b/i.test(mergedQ);
+      const wantsSweet = /\b(sweet|chocolate|chocolatey|cocoa|cake|dessert|brownie|treat|sugar|indulgent)\b/i.test(qWithoutNegSweet);
+      const wantsSavory = /\b(hungry|meal|lunch|dinner|snack|savory|spicy|sandwich|panini|savoury|bread)\b/i.test(mergedQ);
+      const wantsCaffeine = /\b(coffee|espresso|caffeine|awake|focus|work|study|strong|boost)\b/i.test(mergedQ);
+
+      let candidates = activeItems.filter((item) => {
+        if (maxPrice !== null && item.price > maxPrice) return false;
+        if (vegOnly && !item.is_veg) return false;
+        return true;
+      });
+      if (candidates.length === 0) candidates = activeItems;
+
+      const scored = candidates.map((item) => {
+        const text = `${item.name} ${item.category} ${item.description}`.toLowerCase();
+        let score = 0;
+        const isIced = /\b(iced|cold|frappuccino|lemonade)\b/.test(text);
+        const isHotDrink = /\b(hot|latte|cappuccino|macchiato|mocha|chai|espresso|chocolate)\b/.test(text) && !isIced;
+        const isDessert = /\b(cake|brownie|cheesecake|dessert|truffle|chocolate|muffin)\b/.test(text);
+        const isSavory = /\b(panini|ciabatta|sandwich|toast|dosa|idli|savory)\b/.test(text);
+
+        if (wantsWarm) {
+          if (isHotDrink) score += 5;
+          if (/\b(hot chocolate|cappuccino|caramel macchiato|brownie|croissant|panini)\b/.test(text)) score += 3;
+          if (isIced) score -= 4;
+        }
+        if (wantsCold) {
+          if (isIced) score += 6;
+          if (isHotDrink) score -= 3;
+        }
+        if (wantsSweet && (isDessert || /\b(hot chocolate|caramel|chocolate|croissant|muffin)\b/.test(text))) score += 5;
+        if (wantsSavory && isSavory) score += 6;
+        if (wantsCaffeine && /\b(espresso|cold brew|latte|cappuccino|macchiato|frappuccino)\b/.test(text)) score += 5;
+        for (const token of mergedQ.split(/[^a-z0-9]+/).filter((t) => t.length >= 3)) {
+          if (text.includes(token)) score += 2;
+        }
+        return { item, score };
+      });
+
+      scored.sort((a, b) => b.score - a.score || a.item.price - b.item.price);
+      const picks = scored.slice(0, 3).map(({ item }) => {
+        const text = `${item.name} ${item.category}`.toLowerCase();
+        const isBeverage = /\b(coffee|espresso|macchiato|cappuccino|latte|frappuccino|brew|chai|tea|chocolate)\b/.test(text);
+        const isLemonade = /\blemonade\b/.test(text);
+        const isSavory = /\b(panini|ciabatta|sandwich|toast)\b/.test(text);
+        let primary;
+        let secondary;
+        if (/\b(dairy[- ]?free|vegan|lactose|oat)\b/i.test(mergedQ) && isBeverage && !isLemonade) primary = 'Oat Milk';
+        else if (/\balmond\b/i.test(mergedQ) && isBeverage && !isLemonade) primary = 'Almond Milk';
+        if (/\b(less sweet|no sugar|low sugar|unsweetened|sugar[- ]?free)\b/i.test(mergedQ)) {
+          secondary = isLemonade ? 'Less Sweet' : isBeverage ? 'Less Sugar' : undefined;
+        } else if (/\b(strong|extra shot|double|caffeine kick)\b/i.test(mergedQ) && isBeverage && !isLemonade) {
+          secondary = 'Extra Espresso Shot';
+        } else if (/\b(light ice|no ice)\b/i.test(mergedQ) && (isLemonade || /\b(iced|cold)\b/.test(text))) {
+          secondary = /\bno ice\b/i.test(mergedQ) ? 'No Ice' : 'Light Ice';
+        } else if (/\b(crisp|crispy|extra crisp)\b/i.test(mergedQ) && isSavory) {
+          primary = 'Extra Crisp';
+        }
+        const suggested_custom =
+          primary || secondary ? { ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}) } : undefined;
+        return {
+          item_id: item.id,
+          reason: wantsWarm
+            ? `Warm, comforting ${item.category.toLowerCase()} favorite`
+            : wantsCold
+            ? `Chilled pick-me-up ready in ~${item.prep_minutes || 3} mins`
+            : wantsSweet
+            ? 'Rich treat to lift your mood'
+            : wantsSavory
+            ? 'Freshly toasted & satisfying counter bite'
+            : `${item.category} pick · ready in ~${item.prep_minutes || 4} mins`,
+          ...(suggested_custom ? { suggested_custom } : {}),
+        };
+      });
+
+      const reply =
+        wantsWarm && /\b(sad|low|tired|hug|sick)\b/i.test(mergedQ)
+          ? 'Sending warmth your way — tap any pick below to customize and add it right to your bag.'
+          : wantsWarm
+          ? 'Warm, comforting pours ready right away — tap to customize if needed!'
+          : wantsCold
+          ? 'Cool, refreshing counter picks ready right up.'
+          : wantsSweet
+          ? 'Rich, comforting favorites — tap any to pick milk or toppings.'
+          : wantsSavory
+          ? 'Warm, hearty bites straight off the counter press.'
+          : 'Here are top matching picks from our counter for you.';
+
+      return { mergedQ, wantsWarm, wantsCold, wantsSweet, wantsSavory, wantsCaffeine, maxPrice, picks, reply };
+    };
+
     if (activeItems.length > 0) {
       try {
         const validIds = new Set(activeItems.map((m) => m.id));
         const res = await callStructuredWorkerAI(env, {
           systemPrompt: [
-            'You are Garix, a warm, genuinely attentive human Barista & Cafe Concierge for Garix Brew & Bite.',
-            'Talk naturally like a real barista across turns. ALWAYS understand the customer BEFORE recommending items!',
+            'You are Garix, a warm, crisp AI Barista & Cafe Concierge for Garix Brew & Bite.',
+            'Goal: Understand the customer quickly and get them to clickable menu recommendations within 2-4 total replies MAX.',
             'Menu catalog (ONLY reference items & exact prices from this list; NEVER invent items):',
             JSON.stringify(activeItems),
             cartItemIds.length > 0 ? `Customer currently has in bag (item IDs): ${JSON.stringify(cartItemIds)}` : '',
-            'Conversation Rules:',
-            '- NEVER dump product suggestions on every message without understanding the user first.',
-            '- When the user is vague, just browsing, saying hi, asking "what should I order?", "recommend something", giving only a broad category (like just "coffee" or "food"), or rejecting previous picks ("no", "nope", "not really", "something else"): DO NOT recommend any items yet — set recommendations to [] and ask ONE short, natural clarifying question (about hot vs iced, coffee vs chocolate/bakery/savory, sweetness, milk preference, or budget).',
-            '- Also include 2-4 crisp short quick-answer buttons in follow_up_chips (under 28 chars each, e.g. ["Hot & creamy", "Iced & refreshing", "Warm savory bite", "Sweet treat"]) whenever asking a question or narrowing choices.',
-            '- ONLY set recommendations to 1-3 matching items once the user gives specific taste/temperature/dish/dietary cues (either in this message or answered across conversation history).',
-            '- When the user mentions dietary/brew preferences (dairy-free/oat milk, almond milk, less sweet/no sugar, extra shot, light ice, extra crisp), set suggested_custom { primary, secondary }.',
+            `Current customer message turn: #${priorUserTurns + 1}.`,
+            'Strict Rules:',
+            '- NEVER ask questions about drink/food customizations (milk type, sweetness/sugar, whipped cream, toppings, drizzle, ice level, extra espresso shot, crispness, or packing) — customers customize all of those cleanly on the item popup when clicked!',
+            '- On Turn 1: If the request already hints at a concrete type/taste/dish (e.g. "iced coffee", "chocolate dessert", "paneer panini"), return 1-3 recommendations immediately! Ask ONLY 1 quick high-level clarifying question (recommendations: []) ONLY if Turn 1 is genuinely vague ("hi", "im sick", "what should i order", "recommend something").',
+            '- On Turn 2+: Now that the user has answered, DO NOT stretch the conversation with extra follow-up questions about textures or toppings — IMMEDIATELY return 1-3 concrete menu recommendations (only return [] if they explicitly rejected suggestions with "no"/"something else" without naming a direction). Keep reply concise (1 short friendly sentence).',
+            '- Keep follow_up_chips short (max 3 chips, high-level vibe/category swaps like "Iced instead" or "Add a pastry", NEVER micro-customizations like "Less sweet" or "Extra whipped cream").',
+            '- Only populate suggested_custom if the customer explicitly specified a dietary/prep constraint in their own text (e.g., "oat milk", "less sweet").',
           ]
             .filter(Boolean)
             .join('\n'),
@@ -1884,13 +1995,22 @@ async function handleApi(request, url, env, ctx) {
           },
         });
         if (res?.parsed?.reply) {
-          const filtered = (res.parsed.recommendations || []).filter((r) => validIds.has(r.item_id)).slice(0, 4);
-          const chips = Array.isArray(res.parsed.follow_up_chips)
-            ? res.parsed.follow_up_chips.map((c) => String(c).trim()).filter(Boolean).slice(0, 4)
+          let filtered = (res.parsed.recommendations || []).filter((r) => validIds.has(r.item_id)).slice(0, 3);
+          let chips = Array.isArray(res.parsed.follow_up_chips)
+            ? res.parsed.follow_up_chips.map((c) => String(c).trim()).filter(Boolean).slice(0, 3)
             : [];
+          let replyText = res.parsed.reply;
+
+          // Hard cap: never drag conversation past Turn 2 without showing actionable order cards
+          if (priorUserTurns >= 1 && !isRejection && filtered.length === 0) {
+            const fb = buildScoredFallback();
+            filtered = fb.picks.slice(0, 2);
+            chips = fb.wantsCold ? ['Hot drink instead', 'Pair a savory bite'] : ['Something iced', 'Pair a bakery snack'];
+          }
+
           return jsonResponse({
             engine: res.model,
-            reply: res.parsed.reply,
+            reply: replyText,
             follow_up_chips: chips,
             recommendations: filtered,
           });
@@ -1901,27 +2021,7 @@ async function handleApi(request, url, env, ctx) {
       }
     }
 
-    const latestLower = query.toLowerCase();
-    const isRejection =
-      /^(no+|nah|nope|not really|never mind|nvm|neither|none)\b/i.test(latestLower) ||
-      /\b(not that|don't want|dont want|something else|other options)\b/i.test(latestLower);
-    const q = isRejection
-      ? latestLower
-      : [
-          ...history.filter((h) => h.role === 'user').slice(-2).map((h) => h.text),
-          query,
-        ]
-          .join(' ')
-          .toLowerCase();
-    const priceMatch = q.match(/(?:under|below|less than|<=?)\s*(?:rs\.?|₹)?\s*(\d+)/i);
-    const maxPrice = priceMatch ? Number(priceMatch[1]) : null;
-    const vegOnly = /\b(veg|vegetarian|eggless)\b/i.test(q);
-    const qWithoutNegSweet = q.replace(/\b(less|low|no|not|without)\s+(sweet|sugar)\b/gi, '');
-    const wantsWarm = /\b(warm|hot|sad|low|cozy|comfort|rain|tired|hug|soothing|chill|sick)\b/i.test(q);
-    const wantsCold = /\b(cold|iced|ice|refresh|summer|cool|frappe|chilled)\b/i.test(q);
-    const wantsSweet = /\b(sweet|chocolate|cake|dessert|brownie|treat|sugar|indulgent)\b/i.test(qWithoutNegSweet);
-    const wantsSavory = /\b(hungry|meal|lunch|dinner|snack|savory|spicy|sandwich|panini|savoury|bread)\b/i.test(q);
-    const wantsCaffeine = /\b(coffee|espresso|caffeine|awake|focus|work|study|strong|boost)\b/i.test(q);
+    const fb = buildScoredFallback();
     const mentionsSpecificItem = activeItems.some((m) =>
       m.name
         .toLowerCase()
@@ -1932,108 +2032,39 @@ async function handleApi(request, url, env, ctx) {
     if (isRejection) {
       return jsonResponse({
         engine: 'smart-concierge',
-        reply: 'Got it — let us switch directions! Would you rather go for something chilled & refreshing, a savory grilled bite, or a sweet dessert?',
-        follow_up_chips: ['Chilled & refreshing', 'Warm savory bite', 'Rich chocolate treat', 'Light & less sweet'],
+        reply: 'No worries — want something chilled & refreshing, or a savory grilled bite instead?',
+        follow_up_chips: ['Iced & refreshing', 'Warm savory bite', 'Sweet dessert'],
         recommendations: [],
       });
     }
 
-    if (!wantsWarm && !wantsCold && !wantsSweet && !wantsSavory && maxPrice === null && !mentionsSpecificItem) {
+    if (
+      priorUserTurns === 0 &&
+      !fb.wantsWarm &&
+      !fb.wantsCold &&
+      !fb.wantsSweet &&
+      !fb.wantsSavory &&
+      fb.maxPrice === null &&
+      !mentionsSpecificItem
+    ) {
       return jsonResponse({
         engine: 'smart-concierge',
-        reply: wantsCaffeine
-          ? 'Nice, coffee sounds good! Do you want it steaming hot or over ice — and bold espresso or creamy & caramel?'
-          : 'Hey! Before I pick for you — are you in the mood for a warm cozy sip, something iced & refreshing, or a bite to eat?',
-        follow_up_chips: wantsCaffeine
-          ? ['Hot & creamy', 'Iced & caramel', 'Bold & less sweet', 'Oat milk latte']
-          : ['Warm & cozy drink', 'Iced & refreshing', 'Savory panini or toast', 'Sweet pastry or cake'],
+        reply: fb.wantsCaffeine
+          ? 'Coffee sounds great — hot or iced?'
+          : 'Are you feeling a warm drink, something iced, or a bite to eat?',
+        follow_up_chips: fb.wantsCaffeine
+          ? ['Hot coffee', 'Iced coffee']
+          : ['Warm drink', 'Iced drink', 'Savory bite'],
         recommendations: [],
       });
     }
 
-    let candidates = activeItems.filter((item) => {
-      if (maxPrice !== null && item.price > maxPrice) return false;
-      if (vegOnly && !item.is_veg) return false;
-      return true;
+    return jsonResponse({
+      engine: 'smart-concierge',
+      reply: fb.reply,
+      follow_up_chips: fb.wantsCold ? ['Hot drink instead', 'Pair a snack'] : ['Something iced', 'Pair a snack'],
+      recommendations: fb.picks,
     });
-    if (candidates.length === 0) candidates = activeItems;
-
-    const scored = candidates.map((item) => {
-      const text = `${item.name} ${item.category} ${item.description}`.toLowerCase();
-      let score = 0;
-      const isIced = /\b(iced|cold|frappuccino|lemonade)\b/.test(text);
-      const isHotDrink = /\b(hot|latte|cappuccino|macchiato|mocha|chai|espresso|chocolate)\b/.test(text) && !isIced;
-      const isDessert = /\b(cake|brownie|cheesecake|dessert|truffle|chocolate|muffin)\b/.test(text);
-      const isSavory = /\b(panini|ciabatta|sandwich|toast|dosa|idli|savory)\b/.test(text);
-
-      if (wantsWarm) {
-        if (isHotDrink) score += 5;
-        if (/\b(hot chocolate|cappuccino|caramel macchiato|brownie|croissant|panini)\b/.test(text)) score += 3;
-        if (isIced) score -= 4;
-      }
-      if (wantsCold) {
-        if (isIced) score += 6;
-        if (isHotDrink) score -= 3;
-      }
-      if (wantsSweet && (isDessert || /\b(caramel|chocolate|croissant|muffin)\b/.test(text))) score += 5;
-      if (wantsSavory && isSavory) score += 6;
-      if (wantsCaffeine && /\b(espresso|cold brew|latte|cappuccino|macchiato|frappuccino)\b/.test(text)) score += 5;
-      for (const token of q.split(/[^a-z0-9]+/).filter((t) => t.length >= 3)) {
-        if (text.includes(token)) score += 2;
-      }
-      return { item, score };
-    });
-
-    scored.sort((a, b) => b.score - a.score || a.item.price - b.item.price);
-    const picks = scored.slice(0, 3).map(({ item }) => {
-      const text = `${item.name} ${item.category}`.toLowerCase();
-      const isBeverage = /\b(coffee|espresso|macchiato|cappuccino|latte|frappuccino|brew|chai|tea|chocolate)\b/.test(text);
-      const isLemonade = /\blemonade\b/.test(text);
-      const isSavory = /\b(panini|ciabatta|sandwich|toast)\b/.test(text);
-      let primary;
-      let secondary;
-      if (/\b(dairy[- ]?free|vegan|lactose|oat)\b/i.test(q) && isBeverage && !isLemonade) primary = 'Oat Milk';
-      else if (/\balmond\b/i.test(q) && isBeverage && !isLemonade) primary = 'Almond Milk';
-      if (/\b(less sweet|no sugar|low sugar|unsweetened|sugar[- ]?free)\b/i.test(q)) {
-        secondary = isLemonade ? 'Less Sweet' : isBeverage ? 'Less Sugar' : undefined;
-      } else if (/\b(strong|extra shot|double|caffeine kick)\b/i.test(q) && isBeverage && !isLemonade) {
-        secondary = 'Extra Espresso Shot';
-      } else if (/\b(light ice|no ice)\b/i.test(q) && (isLemonade || /\b(iced|cold)\b/.test(text))) {
-        secondary = /\bno ice\b/i.test(q) ? 'No Ice' : 'Light Ice';
-      } else if (/\b(crisp|crispy|extra crisp)\b/i.test(q) && isSavory) {
-        primary = 'Extra Crisp';
-      }
-      const suggested_custom =
-        primary || secondary ? { ...(primary ? { primary } : {}), ...(secondary ? { secondary } : {}) } : undefined;
-      return {
-        item_id: item.id,
-        reason: wantsWarm
-          ? `Warm, comforting ${item.category.toLowerCase()} favorite`
-          : wantsCold
-          ? `Chilled pick-me-up ready in ~${item.prep_minutes || 3} mins`
-          : wantsSweet
-          ? 'Rich treat to lift your mood'
-          : wantsSavory
-          ? 'Freshly toasted & satisfying counter bite'
-          : `${item.category} pick · ready in ~${item.prep_minutes || 4} mins`,
-        ...(suggested_custom ? { suggested_custom } : {}),
-      };
-    });
-
-    const reply =
-      wantsWarm && /\b(sad|low|tired|hug)\b/i.test(q)
-        ? 'Sending warmth your way — these cozy comfort picks from the counter should help.'
-        : wantsWarm
-        ? 'Warm, comforting pours and fresh bakes coming right up.'
-        : wantsCold
-        ? 'Cool, refreshing picks to recharge your day.'
-        : wantsSweet
-        ? 'Something sweet and indulgent to brighten your mood.'
-        : wantsSavory
-        ? 'Warm, hearty bites straight off the counter press.'
-        : 'Here are a few freshly crafted picks from our counter for you.';
-
-    return jsonResponse({ engine: 'smart-concierge', reply, recommendations: picks });
   }
 
   if (pathname === '/api/ai/auto-write-item' && method === 'POST') {
