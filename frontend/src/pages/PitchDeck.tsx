@@ -174,14 +174,52 @@ function BrowserFrame({
 export default function PitchDeck() {
   const [activeJourney, setActiveJourney] = useState(0);
   const [opsView, setOpsView] = useState<'kitchen' | 'admin'>('kitchen');
-  const [comparePos, setComparePos] = useState(52);
+  const [comparePos, setComparePos] = useState(50);
+  const [isDraggingCompare, setIsDraggingCompare] = useState(false);
   const compareStageRef = useRef<HTMLDivElement>(null);
+  const draggingCompareRef = useRef(false);
+  const compareRafRef = useRef<number | null>(null);
 
   const updateCompareFromClientX = (clientX: number) => {
     const rect = compareStageRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return;
-    const pct = ((clientX - rect.left) / rect.width) * 100;
-    setComparePos(Math.max(4, Math.min(96, Math.round(pct))));
+    const pct = Math.max(2, Math.min(98, ((clientX - rect.left) / rect.width) * 100));
+    if (compareRafRef.current) {
+      window.cancelAnimationFrame(compareRafRef.current);
+    }
+    compareRafRef.current = window.requestAnimationFrame(() => {
+      setComparePos(pct);
+    });
+  };
+
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    draggingCompareRef.current = true;
+    setIsDraggingCompare(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture unsupported
+    }
+    updateCompareFromClientX(e.clientX);
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingCompareRef.current) return;
+    updateCompareFromClientX(e.clientX);
+  };
+
+  const handleStagePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingCompareRef.current) return;
+    draggingCompareRef.current = false;
+    setIsDraggingCompare(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore capture cleanup error
+    }
   };
 
   const liveOrigin =
@@ -356,13 +394,16 @@ export default function PitchDeck() {
             <div className="inline-flex items-center gap-1.5 bg-[#171920] p-1.5 rounded-full border border-white/10 self-start no-print">
               {[
                 { label: 'Legacy Clutter', val: 92 },
-                { label: 'Split View', val: 52 },
+                { label: 'Split View', val: 50 },
                 { label: 'Garix Simplicity', val: 8 },
               ].map((preset) => (
                 <button
                   key={preset.label}
                   type="button"
-                  onClick={() => setComparePos(preset.val)}
+                  onClick={() => {
+                    setIsDraggingCompare(false);
+                    setComparePos(preset.val);
+                  }}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
                     Math.abs(comparePos - preset.val) < 12
                       ? 'bg-[#F7DEC4] text-[#17171A]'
@@ -375,63 +416,49 @@ export default function PitchDeck() {
             </div>
           </div>
 
-          {/* INTERACTIVE DRAG / WIPE COMPARISON STAGE */}
+          {/* INTERACTIVE 60FPS MOUSE & TOUCH WIPE STAGE */}
           <div
             ref={compareStageRef}
-            onClick={(e) => updateCompareFromClientX(e.clientX)}
-            className="relative w-full h-[560px] sm:h-[620px] lg:h-[640px] rounded-[28px] sm:rounded-[36px] overflow-hidden border border-white/15 shadow-[0_32px_100px_-24px_rgba(0,0,0,0.9)] select-none bg-[#FAF3EC]"
+            onPointerDown={(e) => {
+              if (e.pointerType === 'mouse') handleStagePointerDown(e);
+            }}
+            onPointerMove={handleStagePointerMove}
+            onPointerUp={handleStagePointerEnd}
+            onPointerCancel={handleStagePointerEnd}
+            className="relative w-full h-[600px] sm:h-[620px] lg:h-[620px] rounded-[28px] sm:rounded-[36px] overflow-hidden border border-white/15 shadow-[0_32px_100px_-24px_rgba(0,0,0,0.9)] select-none bg-[#FAF3EC] md:cursor-ew-resize"
           >
-            {/* BASE LAYER — AFTER: GARIX COUNTER (CLEAN & EFFORTLESS) */}
-            <div className="absolute inset-0 bg-gradient-to-br from-[#FAF3EC] via-[#F4E6D8] to-[#EAD3BE] text-[#2C1A11] flex flex-col justify-between p-5 sm:p-10">
-              <div className="flex items-center justify-end gap-2">
+            {/* BASE LAYER — AFTER: PURE REAL KITCHEN + MENU SCREENS */}
+            <div className="absolute inset-0 bg-gradient-to-br from-[#FAF3EC] via-[#F4E6D8] to-[#EAD3BE] flex flex-col justify-center p-4 sm:p-8 lg:p-10 pointer-events-none">
+              <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-10">
                 <span className="inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-xs uppercase tracking-[0.16em] px-3 py-1 rounded-full bg-emerald-600 text-white font-bold shadow-sm">
                   <Check className="w-3.5 h-3.5" />
-                  After · Garix Counter
+                  Garix Counter
                 </span>
               </div>
 
-              <div className="flex flex-col md:flex-row items-center justify-center md:justify-end gap-6 lg:gap-12 my-auto pr-0 md:pr-6">
-                <div className="hidden lg:block max-w-xs space-y-5 text-left">
-                  <p className="font-aiDisplay text-4xl text-[#2C1A11] leading-tight">
-                    One screen.{' '}
-                    <span className="italic text-[#9E532E]">Zero confusion.</span>
-                  </p>
-                  <div className="space-y-2.5 text-sm font-semibold text-[#56321F]">
-                    <p className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-emerald-700 shrink-0" />
-                      Zero OTP or app downloads
-                    </p>
-                    <p className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-emerald-700 shrink-0" />
-                      AI pairings boost order size automatically
-                    </p>
-                    <p className="flex items-center gap-2">
-                      <Check className="w-4 h-4 text-emerald-700 shrink-0" />
-                      Instant UPI pay &amp; WhatsApp Token pass
-                    </p>
-                  </div>
-                </div>
-
-                <div className="w-44 sm:w-52 lg:w-[235px] shrink-0">
-                  <IPhoneFrame
-                    src="/pitch/checkout-upsell.png"
-                    alt="Garix Counter clean 20-second checkout and AI pairings"
+              <div className="w-full h-full flex flex-col md:flex-row items-center justify-center gap-4 sm:gap-6 lg:gap-8 pt-7 md:pt-0">
+                <div className="w-full max-w-[295px] sm:max-w-[400px] md:max-w-none md:flex-1">
+                  <BrowserFrame
+                    src="/pitch/kds-desktop.png"
+                    alt="Garix Counter Live Kitchen Screen"
+                    urlLabel="counter.garix.in/kitchen"
                   />
                 </div>
-              </div>
 
-              <div className="flex items-center justify-end gap-6 text-xs font-mono uppercase tracking-wider text-[#56321F] font-bold">
-                <span>20s Checkout</span>
-                <span>•</span>
-                <span>0 Hardware Boxes</span>
-                <span>•</span>
-                <span>100% Yours</span>
+                <div className="w-36 sm:w-44 lg:w-[225px] shrink-0">
+                  <IPhoneFrame
+                    src="/pitch/menu-cards.png"
+                    alt="Garix Counter Live Menu Screen"
+                  />
+                </div>
               </div>
             </div>
 
             {/* TOP CLIPPED LAYER — BEFORE: OVERWHELMING LEGACY POS & CLUNKY SOFTWARE */}
             <div
-              className="absolute inset-0 bg-[#DFE3EA] text-[#0F172A] pointer-events-none flex flex-col overflow-hidden"
+              className={`absolute inset-0 bg-[#DFE3EA] text-[#0F172A] pointer-events-none flex flex-col overflow-hidden ${
+                isDraggingCompare ? '' : 'transition-[clip-path] duration-300 ease-out'
+              }`}
               style={{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }}
             >
               {/* Legacy Windows/ERP Toolbar */}
@@ -574,12 +601,19 @@ export default function PitchDeck() {
               </div>
             </div>
 
-            {/* DRAGGABLE VERTICAL DIVIDER LINE & HANDLE */}
+            {/* DRAGGABLE VERTICAL DIVIDER LINE & HANDLE (TOUCH + MOUSE) */}
             <div
-              className="absolute top-0 bottom-0 z-20 w-0.5 bg-white shadow-[0_0_24px_rgba(0,0,0,0.65)] pointer-events-none"
+              onPointerDown={handleStagePointerDown}
+              onPointerMove={handleStagePointerMove}
+              onPointerUp={handleStagePointerEnd}
+              onPointerCancel={handleStagePointerEnd}
+              className={`absolute top-0 bottom-0 z-20 -translate-x-1/2 w-12 flex items-center justify-center touch-none cursor-ew-resize ${
+                isDraggingCompare ? '' : 'transition-[left] duration-300 ease-out'
+              }`}
               style={{ left: `${comparePos}%` }}
             >
-              <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-[#F7DEC4] border-2 border-[#2C1A11] text-[#2C1A11] shadow-2xl flex items-center justify-center">
+              <div className="w-0.5 h-full bg-white shadow-[0_0_24px_rgba(0,0,0,0.65)] pointer-events-none" />
+              <div className="absolute top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-[#F7DEC4] border-2 border-[#2C1A11] text-[#2C1A11] shadow-2xl flex items-center justify-center pointer-events-none">
                 <ArrowLeftRight className="w-5 h-5" />
               </div>
             </div>
@@ -594,10 +628,16 @@ export default function PitchDeck() {
             </div>
             <input
               type="range"
-              min={4}
-              max={96}
+              min={2}
+              max={98}
+              step={0.1}
               value={comparePos}
-              onChange={(e) => setComparePos(Number(e.target.value))}
+              onChange={(e) => {
+                setIsDraggingCompare(true);
+                setComparePos(Number(e.target.value));
+              }}
+              onPointerUp={() => setIsDraggingCompare(false)}
+              onBlur={() => setIsDraggingCompare(false)}
               aria-label="Slide to compare Legacy POS UI versus Garix Counter UI"
               className="w-full accent-[#F7DEC4] cursor-ew-resize h-2 rounded-full bg-white/15"
             />
