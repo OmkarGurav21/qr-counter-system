@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { QRCodeCanvas } from 'qrcode.react';
 import {
   ArrowDown,
+  ArrowLeftRight,
   ArrowRight,
   Check,
   ChevronLeft,
@@ -69,7 +70,7 @@ const WHY_POINTS = [
   {
     num: '01',
     title: 'Zero App. Zero OTP.',
-    contrast: 'Unlike DotPe login walls or clunky PDFs — guests pay in 20 seconds.',
+    contrast: 'Unlike clunky login walls or static PDFs — guests pay in 20 seconds.',
   },
   {
     num: '02',
@@ -79,13 +80,39 @@ const WHY_POINTS = [
   {
     num: '03',
     title: 'No Proprietary POS Box.',
-    contrast: 'Runs on any phone, iPad, or countertop browser — zero PetPooja hardware lock-in.',
+    contrast: 'Runs on any phone, iPad, or countertop browser — zero legacy hardware lock-in.',
   },
   {
     num: '04',
     title: 'You Own Every Guest.',
     contrast: 'Verified WhatsApp receipts & daily GST CSV books stay 100% yours forever.',
   },
+];
+
+const LEGACY_TABS = [
+  'Dine-In (F2)',
+  'TakeAway (F3)',
+  'NC KOT',
+  'Hold Bill',
+  'Reprint',
+  'Split Table',
+  'Tax Rules',
+  'Day Close',
+];
+
+const LEGACY_GRID_CODES = [
+  { code: 'ESP-101', name: 'DBL ESP', price: '180', cls: 'bg-[#CBD5E1] text-slate-900' },
+  { code: 'CAP-102', name: 'CAP REG', price: '295', cls: 'bg-[#FDE68A] text-amber-950' },
+  { code: 'LAT-103', name: 'LAT HOT', price: '365', cls: 'bg-[#BAE6FD] text-sky-950' },
+  { code: 'MOC-104', name: 'CHOC M', price: '375', cls: 'bg-[#FECACA] text-rose-950' },
+  { code: 'MOD-01', name: '+OAT MLK', price: '60', cls: 'bg-[#E2E8F0] text-slate-800' },
+  { code: 'MOD-02', name: '+LESS IC', price: '0', cls: 'bg-[#E2E8F0] text-slate-800' },
+  { code: 'CRS-201', name: 'BUT CRS', price: '240', cls: 'bg-[#D9F99D] text-lime-950' },
+  { code: 'PAN-205', name: 'PER PAN', price: '345', cls: 'bg-[#FED7AA] text-orange-950' },
+  { code: 'TAX-05', name: 'CGST 2.5', price: 'ERR', cls: 'bg-[#FCA5A5] text-red-950' },
+  { code: 'PKG-01', name: 'PARCEL+', price: '15', cls: 'bg-[#DDD6FE] text-violet-950' },
+  { code: 'KOT-H', name: 'HOLD KOT', price: 'F7', cls: 'bg-[#CBD5E1] text-slate-800' },
+  { code: 'DISC-P', name: 'MGR PIN', price: 'F10', cls: 'bg-[#CBD5E1] text-slate-800' },
 ];
 
 function IPhoneFrame({
@@ -147,6 +174,15 @@ function BrowserFrame({
 export default function PitchDeck() {
   const [activeJourney, setActiveJourney] = useState(0);
   const [opsView, setOpsView] = useState<'kitchen' | 'admin'>('kitchen');
+  const [comparePos, setComparePos] = useState(52);
+  const compareStageRef = useRef<HTMLDivElement>(null);
+
+  const updateCompareFromClientX = (clientX: number) => {
+    const rect = compareStageRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const pct = ((clientX - rect.left) / rect.width) * 100;
+    setComparePos(Math.max(4, Math.min(96, Math.round(pct))));
+  };
 
   const liveOrigin =
     typeof window !== 'undefined' && window.location.origin
@@ -300,109 +336,271 @@ export default function PitchDeck() {
       </section>
 
       {/* ========================================================= */}
-      {/* SLIDE 02 (DARK) — THE TRADITIONAL ORDERING PROBLEM        */}
+      {/* SLIDE 02 (DARK) — INTERACTIVE BEFORE vs AFTER SLIDER      */}
       {/* ========================================================= */}
       <section
         id="slide-2"
         className="scroll-mt-16 bg-[#0E1014] text-[#F8F6F2] py-20 sm:py-28 px-4 sm:px-6 lg:px-8"
       >
-        <div className="max-w-7xl mx-auto space-y-12 sm:space-y-16">
-          <div className="max-w-3xl">
-            <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-[#F7DEC4]">
-              02 · Before vs After
-            </span>
-            <h2 className="font-aiDisplay text-4xl sm:text-6xl lg:text-7xl text-white mt-2 leading-[1.02]">
-              Lines wait. <span className="text-stone-500">Sales walk out.</span>
-            </h2>
+        <div className="max-w-7xl mx-auto space-y-8 sm:space-y-12">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+            <div className="max-w-3xl">
+              <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-[#F7DEC4]">
+                02 · Before vs After
+              </span>
+              <h2 className="font-aiDisplay text-4xl sm:text-6xl lg:text-7xl text-white mt-2 leading-[1.02]">
+                Lines wait. <span className="text-stone-500">Sales walk out.</span>
+              </h2>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 bg-[#171920] p-1.5 rounded-full border border-white/10 self-start no-print">
+              {[
+                { label: 'Legacy Clutter', val: 92 },
+                { label: 'Split View', val: 52 },
+                { label: 'Garix Simplicity', val: 8 },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => setComparePos(preset.val)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition ${
+                    Math.abs(comparePos - preset.val) < 12
+                      ? 'bg-[#F7DEC4] text-[#17171A]'
+                      : 'text-stone-300 hover:text-white'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8 items-stretch">
-            {/* BEFORE — STATIC PDF / OTP WALLS */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.15 }}
-              className="rounded-[32px] bg-[#16181F] border border-white/10 p-6 sm:p-10 flex flex-col justify-between gap-8"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs uppercase tracking-[0.16em] text-rose-400 font-bold">
-                  Before · Legacy &amp; PDFs
-                </span>
-                <X className="w-5 h-5 text-rose-400" />
-              </div>
-
-              {/* Faux Blurry Pinch-to-Zoom PDF Visual */}
-              <div className="rounded-2xl bg-[#1E2028] border border-white/5 p-6 space-y-3 opacity-65 select-none">
-                <div className="h-3 w-28 bg-stone-600/60 rounded" />
-                <div className="grid grid-cols-2 gap-3 pt-2">
-                  <div className="h-2.5 bg-stone-700/70 rounded" />
-                  <div className="h-2.5 bg-stone-700/40 rounded w-12 justify-self-end" />
-                  <div className="h-2.5 bg-stone-700/70 rounded" />
-                  <div className="h-2.5 bg-stone-700/40 rounded w-10 justify-self-end" />
-                  <div className="h-2.5 bg-stone-700/70 rounded w-4/5" />
-                  <div className="h-2.5 bg-stone-700/40 rounded w-12 justify-self-end" />
-                </div>
-                <div className="pt-4 text-center font-mono text-[11px] uppercase tracking-wider text-rose-300">
-                  Pinch-to-Zoom · Walk to Counter · SMS OTP Login
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/10 text-xs sm:text-sm text-stone-400">
-                <div>
-                  <p className="font-display font-bold text-xl sm:text-2xl text-stone-200">3+ min</p>
-                  <p>Till bottleneck</p>
-                </div>
-                <div>
-                  <p className="font-display font-bold text-xl sm:text-2xl text-stone-200">₹0</p>
-                  <p>Auto upsells</p>
-                </div>
-                <div>
-                  <p className="font-display font-bold text-xl sm:text-2xl text-stone-200">0%</p>
-                  <p>Owned CRM</p>
-                </div>
-              </div>
-            </motion.div>
-
-            {/* AFTER — REAL GARIX CHECKOUT SCREEN */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, amount: 0.15 }}
-              transition={{ delay: 0.08 }}
-              className="rounded-[32px] bg-gradient-to-br from-[#231B16] to-[#14171D] border border-[#F7DEC4]/30 p-6 sm:p-10 flex flex-col justify-between gap-6"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs uppercase tracking-[0.16em] text-emerald-400 font-bold">
+          {/* INTERACTIVE DRAG / WIPE COMPARISON STAGE */}
+          <div
+            ref={compareStageRef}
+            onClick={(e) => updateCompareFromClientX(e.clientX)}
+            className="relative w-full h-[560px] sm:h-[620px] lg:h-[640px] rounded-[28px] sm:rounded-[36px] overflow-hidden border border-white/15 shadow-[0_32px_100px_-24px_rgba(0,0,0,0.9)] select-none bg-[#FAF3EC]"
+          >
+            {/* BASE LAYER — AFTER: GARIX COUNTER (CLEAN & EFFORTLESS) */}
+            <div className="absolute inset-0 bg-gradient-to-br from-[#FAF3EC] via-[#F4E6D8] to-[#EAD3BE] text-[#2C1A11] flex flex-col justify-between p-5 sm:p-10">
+              <div className="flex items-center justify-end gap-2">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-xs uppercase tracking-[0.16em] px-3 py-1 rounded-full bg-emerald-600 text-white font-bold shadow-sm">
+                  <Check className="w-3.5 h-3.5" />
                   After · Garix Counter
                 </span>
-                <Check className="w-5 h-5 text-emerald-400" />
               </div>
 
-              <div className="flex justify-center">
-                <div className="w-56 sm:w-64">
+              <div className="flex flex-col md:flex-row items-center justify-center md:justify-end gap-6 lg:gap-12 my-auto pr-0 md:pr-6">
+                <div className="hidden lg:block max-w-xs space-y-5 text-left">
+                  <p className="font-aiDisplay text-4xl text-[#2C1A11] leading-tight">
+                    One screen.{' '}
+                    <span className="italic text-[#9E532E]">Zero confusion.</span>
+                  </p>
+                  <div className="space-y-2.5 text-sm font-semibold text-[#56321F]">
+                    <p className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-700 shrink-0" />
+                      Zero OTP or app downloads
+                    </p>
+                    <p className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-700 shrink-0" />
+                      AI pairings boost order size automatically
+                    </p>
+                    <p className="flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-700 shrink-0" />
+                      Instant UPI pay &amp; WhatsApp Token pass
+                    </p>
+                  </div>
+                </div>
+
+                <div className="w-44 sm:w-52 lg:w-[235px] shrink-0">
                   <IPhoneFrame
-                    dark
                     src="/pitch/checkout-upsell.png"
-                    alt="Garix Checkout with AI Smart Upsells"
+                    alt="Garix Counter clean 20-second checkout and AI pairings"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/10 text-xs sm:text-sm text-stone-300">
-                <div>
-                  <p className="font-display font-bold text-xl sm:text-2xl text-[#F7DEC4]">20 sec</p>
-                  <p>Direct UPI pay</p>
+              <div className="flex items-center justify-end gap-6 text-xs font-mono uppercase tracking-wider text-[#56321F] font-bold">
+                <span>20s Checkout</span>
+                <span>•</span>
+                <span>0 Hardware Boxes</span>
+                <span>•</span>
+                <span>100% Yours</span>
+              </div>
+            </div>
+
+            {/* TOP CLIPPED LAYER — BEFORE: OVERWHELMING LEGACY POS & CLUNKY SOFTWARE */}
+            <div
+              className="absolute inset-0 bg-[#DFE3EA] text-[#0F172A] pointer-events-none flex flex-col overflow-hidden"
+              style={{ clipPath: `inset(0 ${100 - comparePos}% 0 0)` }}
+            >
+              {/* Legacy Windows/ERP Toolbar */}
+              <div className="bg-[#1E3A5F] text-white px-3 py-1.5 flex items-center justify-between text-[10px] font-mono border-b border-slate-700 shrink-0">
+                <div className="flex items-center gap-2 truncate">
+                  <span className="bg-rose-600 px-1.5 py-0.5 font-bold">LEGACY POS v4.8</span>
+                  <span className="truncate">TERM-02 | SHIFT: OPEN | SYNC ERR (42) | F1 HELP | F9 VOID | F12 DAY CLOSE</span>
                 </div>
-                <div>
-                  <p className="font-display font-bold text-xl sm:text-2xl text-emerald-400">Built-In</p>
-                  <p>AI pairings</p>
+                <span className="bg-amber-400 text-slate-950 px-1.5 font-bold shrink-0">NO INTERNET</span>
+              </div>
+
+              {/* Confusing Tab Overload */}
+              <div className="bg-[#CBD5E1] px-2 py-1 flex items-center gap-1 overflow-hidden border-b border-slate-400 shrink-0">
+                {LEGACY_TABS.map((tab, i) => (
+                  <span
+                    key={tab}
+                    className={`px-2 py-1 text-[10px] font-mono border border-slate-400 whitespace-nowrap ${
+                      i === 0 ? 'bg-white font-bold text-slate-900' : 'bg-[#E2E8F0] text-slate-600'
+                    }`}
+                  >
+                    {tab}
+                  </span>
+                ))}
+              </div>
+
+              {/* 3-Column Cramped Clutter Grid */}
+              <div className="flex-1 grid grid-cols-12 min-h-0 relative">
+                {/* Left Sidebar Categories */}
+                <div className="hidden sm:flex col-span-2 bg-[#CBD5E1] border-r border-slate-400 flex-col p-1 gap-1 text-[9px] font-mono font-bold">
+                  {[
+                    '01 BEV HOT',
+                    '02 BEV COLD',
+                    '03 BAKERY V',
+                    '04 BAKERY NV',
+                    '05 MODIFIERS',
+                    '06 PARCEL TAX',
+                    '07 COMBOS OLD',
+                    '08 STAFF NC',
+                    '09 DISCOUNT',
+                    '10 GST REPORTS',
+                  ].map((cat, idx) => (
+                    <div
+                      key={cat}
+                      className={`px-1.5 py-1.5 border border-slate-400 truncate ${
+                        idx === 0 ? 'bg-[#1D4ED8] text-white' : 'bg-white text-slate-700'
+                      }`}
+                    >
+                      {cat}
+                    </div>
+                  ))}
                 </div>
-                <div>
-                  <p className="font-display font-bold text-xl sm:text-2xl text-white">100%</p>
-                  <p>WhatsApp list</p>
+
+                {/* Center Dense SKU Tile Maze + Forced OTP / Printer Error Modal */}
+                <div className="col-span-7 sm:col-span-6 p-2 grid grid-cols-3 gap-1.5 content-start bg-[#F1F5F9] relative">
+                  {LEGACY_GRID_CODES.map((tile) => (
+                    <div
+                      key={tile.code}
+                      className={`border border-slate-400 p-1.5 flex flex-col justify-between font-mono ${tile.cls}`}
+                    >
+                      <span className="text-[8px] opacity-75">{tile.code}</span>
+                      <span className="text-[10px] font-bold truncate">{tile.name}</span>
+                      <span className="text-[9px] text-right">₹{tile.price}</span>
+                    </div>
+                  ))}
+
+                  {/* Annoying Blocking Modal Popup */}
+                  <div className="absolute inset-x-3 sm:inset-x-8 top-1/2 -translate-y-1/2 bg-white border-2 border-rose-600 shadow-2xl p-3 sm:p-4 font-mono space-y-2">
+                    <div className="bg-rose-600 text-white text-[10px] font-bold px-2 py-1 flex items-center justify-between">
+                      <span>BLOCKED · ACTION REQUIRED</span>
+                      <X className="w-3.5 h-3.5" />
+                    </div>
+                    <p className="text-[11px] font-bold text-slate-900">
+                      1) Enter 6-Digit Customer SMS OTP to Proceed
+                    </p>
+                    <p className="text-[10px] text-rose-700">
+                      2) KOT Printer #2 Offline · Manager PIN Needed for Split Bill
+                    </p>
+                    <div className="flex gap-1.5 pt-1">
+                      <span className="px-2 py-1 bg-slate-200 border border-slate-400 text-[9px] text-slate-600">
+                        RESEND OTP (48s)
+                      </span>
+                      <span className="px-2 py-1 bg-blue-700 text-white text-[9px] font-bold">
+                        OK [ENTER]
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Cramped Tax / Ledger Bill Columns */}
+                <div className="col-span-5 sm:col-span-4 bg-white border-l border-slate-400 p-2 flex flex-col justify-between font-mono text-[9px]">
+                  <div className="space-y-1">
+                    <div className="bg-slate-800 text-white px-1.5 py-1 font-bold flex justify-between">
+                      <span>ITEM / TAX</span>
+                      <span>QTY | RATE</span>
+                    </div>
+                    <div className="divide-y divide-slate-200 text-slate-700">
+                      <div className="py-1 flex justify-between">
+                        <span>CAP-102 (REG)</span>
+                        <span>1 | 295.00</span>
+                      </div>
+                      <div className="py-1 flex justify-between text-slate-500">
+                        <span>+ CGST 2.5%</span>
+                        <span>7.38</span>
+                      </div>
+                      <div className="py-1 flex justify-between text-slate-500">
+                        <span>+ SGST 2.5%</span>
+                        <span>7.38</span>
+                      </div>
+                      <div className="py-1 flex justify-between text-rose-700">
+                        <span>+ PKG CHG / R.OFF</span>
+                        <span>15.24</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 pt-2 border-t border-slate-300">
+                    <div className="flex justify-between font-bold text-xs text-slate-900">
+                      <span>NET PAYABLE</span>
+                      <span>₹325.00</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 text-center font-bold text-[9px]">
+                      <span className="bg-amber-300 border border-slate-500 py-1.5">PRINT KOT (F4)</span>
+                      <span className="bg-slate-300 border border-slate-500 py-1.5">SETTLE (F8)</span>
+                    </div>
+                    <div className="bg-rose-100 border border-rose-300 text-rose-800 px-1.5 py-1 text-center font-bold">
+                      4+ GUESTS WAITING AT COUNTER
+                    </div>
+                  </div>
                 </div>
               </div>
-            </motion.div>
+
+              {/* Bottom Left Badge */}
+              <div className="bg-[#0F172A] text-white px-4 py-2.5 flex items-center justify-between text-[10px] sm:text-xs font-mono shrink-0">
+                <span className="text-rose-400 font-bold uppercase tracking-wider">
+                  Before · Bloated Legacy POS &amp; OTP Portals
+                </span>
+                <span className="text-slate-400 hidden sm:inline">
+                  Steep staff training · Hardware lock-in · Zero AI guidance
+                </span>
+              </div>
+            </div>
+
+            {/* DRAGGABLE VERTICAL DIVIDER LINE & HANDLE */}
+            <div
+              className="absolute top-0 bottom-0 z-20 w-0.5 bg-white shadow-[0_0_24px_rgba(0,0,0,0.65)] pointer-events-none"
+              style={{ left: `${comparePos}%` }}
+            >
+              <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-[#F7DEC4] border-2 border-[#2C1A11] text-[#2C1A11] shadow-2xl flex items-center justify-center">
+                <ArrowLeftRight className="w-5 h-5" />
+              </div>
+            </div>
+          </div>
+
+          {/* RANGE SCRUBBER CONTROL BAR (WORKS FLAWLESSLY ON TOUCH & DESKTOP) */}
+          <div className="max-w-xl mx-auto space-y-2 no-print">
+            <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.14em] text-stone-400">
+              <span>← Slide For Garix</span>
+              <span className="text-[#F7DEC4] font-bold">Drag Comparison</span>
+              <span>Slide For Legacy →</span>
+            </div>
+            <input
+              type="range"
+              min={4}
+              max={96}
+              value={comparePos}
+              onChange={(e) => setComparePos(Number(e.target.value))}
+              aria-label="Slide to compare Legacy POS UI versus Garix Counter UI"
+              className="w-full accent-[#F7DEC4] cursor-ew-resize h-2 rounded-full bg-white/15"
+            />
           </div>
         </div>
       </section>
