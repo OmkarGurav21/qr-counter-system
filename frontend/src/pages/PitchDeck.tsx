@@ -48,7 +48,7 @@ const JOURNEY_STEPS = [
   },
   {
     step: '03',
-    title: '2–4 Turn Barista AI',
+    title: '2–4 Turn Garix AI',
     caption: 'Understands cravings fast and drops tappable dish cards.',
     image: '/pitch/ai-concierge.jpg',
     alt: 'Garix AI Concierge recommendation screen',

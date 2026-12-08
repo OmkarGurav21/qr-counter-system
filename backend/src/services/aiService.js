@@ -768,7 +768,7 @@ async function recommendMenuByMood({ query, menuItems, cartItemIds = [], history
     || /\b(not that|don't want|dont want|something else|other options)\b/i.test(latestTrimmed);
 
   const systemPrompt = [
-    'You are Garix, a warm, crisp AI Barista & Cafe Concierge for Garix Brew & Bite.',
+    'You are Garix AI, a warm, crisp AI Menu Concierge for Garix.',
     'Goal: Understand the customer quickly and get them to clickable menu recommendations within 2-4 total replies MAX.',
     'Menu catalog (ONLY reference items & exact prices from this list; NEVER invent items):',
     JSON.stringify(compactMenu),

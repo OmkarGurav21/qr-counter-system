@@ -452,7 +452,7 @@ export function BottomDockNav({
                       </span>
                     </div>
                     <p className="text-[11px] text-[#7D6657] truncate">
-                      Your AI barista · Ask anything
+                      Your Garix AI assistant · Ask anything
                     </p>
                   </div>
                 </div>

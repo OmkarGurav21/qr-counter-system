@@ -37,7 +37,7 @@ const SHORTHAND_PRESETS = ['RUSH', 'HOLD 2M', 'EXTRA HOT', 'LESS ICE', 'TAKEAWAY
 
 /**
  * Condenses raw customization/notes ("Caffe Latte: Oat Milk, Less Sugar · Extra hot")
- * into crisp, high-contrast barista shorthand modifier tags.
+ * into crisp, high-contrast kitchen shorthand modifier tags.
  */
 function parseKitchenNoteTags(rawNotes = '') {
   const text = String(rawNotes || '').trim();
@@ -750,7 +750,7 @@ function Kitchen() {
                       ))}
                     </div>
 
-                    {/* Barista Shorthand Tags + Staff Note Editor + Copy KOT */}
+                    {/* Kitchen Shorthand Tags + Staff Note Editor + Copy KOT */}
                     {(() => {
                       const tags = parseKitchenNoteTags(order.notes);
                       const isEditing = editingNoteId === order.id;
