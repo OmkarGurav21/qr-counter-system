@@ -201,6 +201,8 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
   const [customerName, setCustomerName] = useState('');
   const [whatsappNumber, setWhatsappNumber] = useState('');
   const [notes, setNotes] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'online' | 'cash' | 'split'>('online');
+  const [splitOnlineAmount, setSplitOnlineAmount] = useState<string>('');
   const [upsells, setUpsells] = useState<any[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
@@ -524,6 +526,16 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
       // Ignore storage error
     }
 
+    const parsedOnlineAmount = Number(splitOnlineAmount);
+    if (paymentMethod === 'split') {
+      if (!Number.isFinite(parsedOnlineAmount) || parsedOnlineAmount <= 0 || parsedOnlineAmount >= totalAmount) {
+        setCheckoutError(
+          `Enter an online amount between ₹1 and ₹${Math.max(1, Math.floor(totalAmount) - 1)} for custom split.`
+        );
+        return;
+      }
+    }
+
     try {
       setSubmitting(true);
       const session = await createCheckout({
@@ -531,12 +543,18 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
         whatsapp_number: whatsappNumber.trim(),
         notes: combinedNotes,
         table_no: tableNo,
+        payment_method: paymentMethod,
+        online_amount: paymentMethod === 'split' ? parsedOnlineAmount : undefined,
         items: cartItems.map((item) => ({
           menu_item_id: item.id,
           qty: item.qty,
         })),
       });
-      setCheckoutSession(session);
+      if (session?.instantCash && session?.order) {
+        handlePaymentSuccess({ order: session.order });
+      } else {
+        setCheckoutSession(session);
+      }
     } catch (err: any) {
       setCheckoutError(err.response?.data?.error || 'Could not start payment. Please retry.');
     } finally {
@@ -953,6 +971,83 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
                     className="w-full px-4 py-2.5 rounded-2xl bg-white border border-[#E8D8C8] focus:outline-none focus:border-[#9E532E] text-sm"
                   />
                 </div>
+
+                {/* Payment Method: Online, Cash, or Custom Split */}
+                <div className="bg-white rounded-2xl border border-[#E8D8C8] p-3.5 space-y-3">
+                  <label className="block font-mono text-[11px] uppercase tracking-[0.1em] font-semibold text-[#56321F]">
+                    Payment Option
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: 'online', label: 'Online', sub: 'Full UPI / Card' },
+                      { id: 'cash', label: 'Cash', sub: 'Pay at counter' },
+                      { id: 'split', label: 'Custom', sub: 'Online + Cash' },
+                    ].map((opt) => {
+                      const active = paymentMethod === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setPaymentMethod(opt.id as 'online' | 'cash' | 'split');
+                            setCheckoutError(null);
+                            if (opt.id === 'split' && !splitOnlineAmount && totalAmount > 1) {
+                              setSplitOnlineAmount(String(Math.floor(totalAmount / 2)));
+                            }
+                          }}
+                          className={`px-2.5 py-2 rounded-xl border text-left transition ${
+                            active
+                              ? 'border-[#9E532E] bg-[#FAF3EC] ring-1 ring-[#9E532E]'
+                              : 'border-[#E8D8C8] hover:border-[#9E532E]/40 bg-white'
+                          }`}
+                        >
+                          <p className="text-xs font-bold text-[#2C1A11]">{opt.label}</p>
+                          <p className="text-[10px] text-[#7D6657] truncate">{opt.sub}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {paymentMethod === 'cash' && (
+                    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 font-medium">
+                      Order enters kitchen immediately · Pay <strong>₹{totalAmount.toFixed(0)}</strong> cash at counter.
+                    </p>
+                  )}
+
+                  {paymentMethod === 'split' && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-[#56321F]">
+                          Enter Online Amount (₹)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSplitOnlineAmount(String(Math.floor(totalAmount / 2)))}
+                          className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#FAF3EC] text-[#9E532E] border border-[#E8D8C8] hover:bg-[#F1E2D3]"
+                        >
+                          50 / 50 Split
+                        </button>
+                      </div>
+                      <input
+                        type="number"
+                        min={1}
+                        max={Math.max(1, Math.floor(totalAmount) - 1)}
+                        step="1"
+                        value={splitOnlineAmount}
+                        onChange={(e) => setSplitOnlineAmount(e.target.value)}
+                        placeholder={`1 – ${Math.max(1, Math.floor(totalAmount) - 1)}`}
+                        className="w-full px-3.5 py-2 rounded-xl bg-[#FAF3EC]/60 border border-[#E8D8C8] focus:outline-none focus:border-[#9E532E] text-sm font-mono font-bold text-[#2C1A11]"
+                      />
+                      <div className="flex items-center justify-between text-[11px] font-mono bg-amber-50 border border-amber-200 rounded-xl px-3 py-1.5 text-amber-900">
+                        <span>Online Now: ₹{Number(splitOnlineAmount || 0).toFixed(0)}</span>
+                        <span>
+                          Cash at Counter: ₹
+                          {Math.max(0, totalAmount - Number(splitOnlineAmount || 0)).toFixed(0)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {checkoutError && (
@@ -977,7 +1072,16 @@ export function MenuStoreProvider({ children }: { children: ReactNode }) {
               >
                 <span>
                   {submitting
-                    ? 'Creating Payment Session…'
+                    ? paymentMethod === 'cash'
+                      ? 'Sending Order to Kitchen…'
+                      : 'Creating Payment Session…'
+                    : paymentMethod === 'cash'
+                    ? `Place Cash Order · ₹${totalAmount.toFixed(0)} Due`
+                    : paymentMethod === 'split'
+                    ? `Pay ₹${Number(splitOnlineAmount || 0).toFixed(0)} Online · ₹${Math.max(
+                        0,
+                        totalAmount - Number(splitOnlineAmount || 0)
+                      ).toFixed(0)} Cash`
                     : tableNo
                     ? `Pay ₹${totalAmount.toFixed(0)} · Serve Table #${tableNo}`
                     : `Pay ₹${totalAmount.toFixed(0)} & Get Token`}

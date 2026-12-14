@@ -23,6 +23,7 @@ import {
   Copy,
   Wand2,
   PackageCheck,
+  Clock,
 } from 'lucide-react';
 import {
   getAllMenu,
@@ -46,6 +47,7 @@ import {
   getWhatsAppWebStatus,
   connectWhatsAppWeb,
   disconnectWhatsAppWeb,
+  getActivityLogs,
 } from '../services/api';
 import { subscribeRoom } from '../services/realtime';
 
@@ -137,6 +139,9 @@ function Admin() {
   });
   const [waConnecting, setWaConnecting] = useState(false);
   const [waPairPhone, setWaPairPhone] = useState('918329650472');
+  const [activityLogs, setActivityLogs] = useState([]);
+  const [logScreenFilter, setLogScreenFilter] = useState('all');
+  const [loadingLogs, setLoadingLogs] = useState(false);
 
   useEffect(() => {
     loadInitialData();
@@ -145,6 +150,10 @@ function Admin() {
       events: {
         'whatsapp-dispatched': (log) => {
           setWhatsappLogs((prev) => [log, ...prev].slice(0, 50));
+        },
+        'activity-log': (entry) => {
+          if (!entry) return;
+          setActivityLogs((prev) => [entry, ...prev].slice(0, 250));
         },
       },
     });
@@ -455,6 +464,18 @@ function Admin() {
     }
   };
 
+  const loadActivityLogs = async (screen = logScreenFilter) => {
+    try {
+      setLoadingLogs(true);
+      const res = await getActivityLogs({ screen, limit: 200 });
+      setActivityLogs(res?.logs || []);
+    } catch (err) {
+      console.error('Error loading activity logs:', err);
+    } finally {
+      setLoadingLogs(false);
+    }
+  };
+
   useEffect(() => {
     if (activeTab === 'digest' && !digestData) {
       loadDigest();
@@ -465,7 +486,10 @@ function Admin() {
     if (activeTab === 'billing') {
       loadBillingLedger();
     }
-  }, [activeTab, items.length]);
+    if (activeTab === 'logs') {
+      loadActivityLogs(logScreenFilter);
+    }
+  }, [activeTab, items.length, logScreenFilter]);
 
   const handleSendDigest = async () => {
     try {
@@ -543,8 +567,9 @@ function Admin() {
             { id: 'menu', label: 'Menu & AI Upsells', icon: UtensilsCrossed },
             { id: 'billing', label: 'Billing & Inventory', icon: FileSpreadsheet },
             { id: 'importer', label: 'AI Photo-to-Menu', icon: Upload },
-            { id: 'qr', label: 'Single Counter QR', icon: QrCode },
+            { id: 'qr', label: 'QR & Table Standees', icon: QrCode },
             { id: 'digest', label: 'AI Digest & WhatsApp', icon: BarChart3 },
+            { id: 'logs', label: 'Activity Logs', icon: Clock },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -888,91 +913,6 @@ function Admin() {
                 </tbody>
               </table>
             </div>
-
-            {settings.service_mode !== 'counter' && (
-              <div className="lg:col-span-2 bg-white rounded-3xl p-6 border border-stone-200 shadow-sm space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9E532E] font-bold">
-                      Table-Wise QR Standees
-                    </span>
-                    <h3 className="font-display font-bold text-xl text-[#2C1A11]">
-                      Generate &amp; Download Table QR Codes (1 –{' '}
-                      {Math.min(Math.max(Number(settings.table_count) || 8, 1), 50)})
-                    </h3>
-                    <p className="text-xs text-stone-500 mt-0.5">
-                      Each QR pre-binds the customer session to that table number (e.g.{' '}
-                      <code>?table=4</code>) and routes orders to Kitchen Table Bills.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="no-print inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold transition"
-                  >
-                    <Printer className="w-4 h-4" />
-                    Print All Standees
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                  {Array.from(
-                    { length: Math.min(Math.max(Number(settings.table_count) || 8, 1), 50) },
-                    (_, i) => i + 1
-                  ).map((tableNo) => {
-                    const baseMenuUrl = String(qrTargetUrl || `${window.location.origin}/menu`).split('?')[0];
-                    const tableUrl = `${baseMenuUrl}?table=${tableNo}`;
-                    return (
-                      <div
-                        key={tableNo}
-                        className="rounded-2xl border border-[#E8D8C8] bg-[#FAF3EC]/50 p-4 flex flex-col items-center text-center"
-                      >
-                        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-full bg-[#56321F] text-[#FAF3EC] mb-3">
-                          Table #{tableNo}
-                        </span>
-                        <div
-                          ref={(el) => {
-                            if (el) tableQrRefs.current[tableNo] = el;
-                          }}
-                          className="p-2.5 bg-white rounded-2xl border border-[#E8D8C8] shadow-sm mb-3"
-                        >
-                          <QRCodeCanvas value={tableUrl} size={132} level="M" />
-                        </div>
-                        <p className="font-mono text-[10px] text-stone-500 truncate max-w-full mb-3">
-                          ?table={tableNo}
-                        </p>
-                        <div className="flex items-center gap-2 w-full no-print">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const canvas = tableQrRefs.current[tableNo]?.querySelector('canvas');
-                              if (!canvas) return;
-                              const link = document.createElement('a');
-                              link.download = `table-${tableNo}-qr.png`;
-                              link.href = canvas.toDataURL('image/png');
-                              link.click();
-                            }}
-                            className="flex-1 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-800 flex items-center justify-center gap-1 transition"
-                          >
-                            <Download className="w-3 h-3" />
-                            PNG
-                          </button>
-                          <a
-                            href={tableUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-2.5 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-700 flex items-center justify-center transition"
-                            title={`Open Table #${tableNo} menu`}
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </div>
         )}
 
@@ -1201,91 +1141,6 @@ function Admin() {
                 </div>
               </div>
             </div>
-
-            {settings.service_mode !== 'counter' && (
-              <div className="lg:col-span-2 bg-white rounded-3xl p-6 border border-stone-200 shadow-sm space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9E532E] font-bold">
-                      Table-Wise QR Standees
-                    </span>
-                    <h3 className="font-display font-bold text-xl text-[#2C1A11]">
-                      Generate &amp; Download Table QR Codes (1 –{' '}
-                      {Math.min(Math.max(Number(settings.table_count) || 8, 1), 50)})
-                    </h3>
-                    <p className="text-xs text-stone-500 mt-0.5">
-                      Each QR pre-binds the customer session to that table number (e.g.{' '}
-                      <code>?table=4</code>) and routes orders to Kitchen Table Bills.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="no-print inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold transition"
-                  >
-                    <Printer className="w-4 h-4" />
-                    Print All Standees
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                  {Array.from(
-                    { length: Math.min(Math.max(Number(settings.table_count) || 8, 1), 50) },
-                    (_, i) => i + 1
-                  ).map((tableNo) => {
-                    const baseMenuUrl = String(qrTargetUrl || `${window.location.origin}/menu`).split('?')[0];
-                    const tableUrl = `${baseMenuUrl}?table=${tableNo}`;
-                    return (
-                      <div
-                        key={tableNo}
-                        className="rounded-2xl border border-[#E8D8C8] bg-[#FAF3EC]/50 p-4 flex flex-col items-center text-center"
-                      >
-                        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-full bg-[#56321F] text-[#FAF3EC] mb-3">
-                          Table #{tableNo}
-                        </span>
-                        <div
-                          ref={(el) => {
-                            if (el) tableQrRefs.current[tableNo] = el;
-                          }}
-                          className="p-2.5 bg-white rounded-2xl border border-[#E8D8C8] shadow-sm mb-3"
-                        >
-                          <QRCodeCanvas value={tableUrl} size={132} level="M" />
-                        </div>
-                        <p className="font-mono text-[10px] text-stone-500 truncate max-w-full mb-3">
-                          ?table={tableNo}
-                        </p>
-                        <div className="flex items-center gap-2 w-full no-print">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const canvas = tableQrRefs.current[tableNo]?.querySelector('canvas');
-                              if (!canvas) return;
-                              const link = document.createElement('a');
-                              link.download = `table-${tableNo}-qr.png`;
-                              link.href = canvas.toDataURL('image/png');
-                              link.click();
-                            }}
-                            className="flex-1 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-800 flex items-center justify-center gap-1 transition"
-                          >
-                            <Download className="w-3 h-3" />
-                            PNG
-                          </button>
-                          <a
-                            href={tableUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-2.5 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-700 flex items-center justify-center transition"
-                            title={`Open Table #${tableNo} menu`}
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </div>
         )}
 
@@ -1994,91 +1849,130 @@ function Admin() {
                 )}
               </div>
             </div>
+          </div>
+        )}
 
-            {settings.service_mode !== 'counter' && (
-              <div className="lg:col-span-2 bg-white rounded-3xl p-6 border border-stone-200 shadow-sm space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9E532E] font-bold">
-                      Table-Wise QR Standees
-                    </span>
-                    <h3 className="font-display font-bold text-xl text-[#2C1A11]">
-                      Generate &amp; Download Table QR Codes (1 –{' '}
-                      {Math.min(Math.max(Number(settings.table_count) || 8, 1), 50)})
-                    </h3>
-                    <p className="text-xs text-stone-500 mt-0.5">
-                      Each QR pre-binds the customer session to that table number (e.g.{' '}
-                      <code>?table=4</code>) and routes orders to Kitchen Table Bills.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="no-print inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#9E532E] hover:bg-[#864423] text-white text-xs font-semibold transition"
-                  >
-                    <Printer className="w-4 h-4" />
-                    Print All Standees
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                  {Array.from(
-                    { length: Math.min(Math.max(Number(settings.table_count) || 8, 1), 50) },
-                    (_, i) => i + 1
-                  ).map((tableNo) => {
-                    const baseMenuUrl = String(qrTargetUrl || `${window.location.origin}/menu`).split('?')[0];
-                    const tableUrl = `${baseMenuUrl}?table=${tableNo}`;
-                    return (
-                      <div
-                        key={tableNo}
-                        className="rounded-2xl border border-[#E8D8C8] bg-[#FAF3EC]/50 p-4 flex flex-col items-center text-center"
-                      >
-                        <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em] px-2.5 py-0.5 rounded-full bg-[#56321F] text-[#FAF3EC] mb-3">
-                          Table #{tableNo}
-                        </span>
-                        <div
-                          ref={(el) => {
-                            if (el) tableQrRefs.current[tableNo] = el;
-                          }}
-                          className="p-2.5 bg-white rounded-2xl border border-[#E8D8C8] shadow-sm mb-3"
-                        >
-                          <QRCodeCanvas value={tableUrl} size={132} level="M" />
-                        </div>
-                        <p className="font-mono text-[10px] text-stone-500 truncate max-w-full mb-3">
-                          ?table={tableNo}
-                        </p>
-                        <div className="flex items-center gap-2 w-full no-print">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const canvas = tableQrRefs.current[tableNo]?.querySelector('canvas');
-                              if (!canvas) return;
-                              const link = document.createElement('a');
-                              link.download = `table-${tableNo}-qr.png`;
-                              link.href = canvas.toDataURL('image/png');
-                              link.click();
-                            }}
-                            className="flex-1 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-800 flex items-center justify-center gap-1 transition"
-                          >
-                            <Download className="w-3 h-3" />
-                            PNG
-                          </button>
-                          <a
-                            href={tableUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-2.5 py-1.5 rounded-full bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-700 flex items-center justify-center transition"
-                            title={`Open Table #${tableNo} menu`}
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+        {/* TAB 6: TIMEWISE ACTIVITY LOGS */}
+        {activeTab === 'logs' && (
+          <div className="space-y-4">
+            <div className="bg-white rounded-3xl p-5 border border-stone-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#9E532E] font-bold">
+                  System Audit Trail
+                </span>
+                <h2 className="font-display font-bold text-xl text-[#2C1A11]">
+                  Timewise Activity Logs
+                </h2>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Every action across Menu / Checkout, Kitchen KDS, Admin, and WhatsApp in chronological order.
+                </p>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={() => loadActivityLogs(logScreenFilter)}
+                disabled={loadingLogs}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FAF3EC] hover:bg-[#F1E2D3] border border-[#E8D8C8] text-xs font-semibold text-[#56321F] transition"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingLogs ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {[
+                { id: 'all', label: 'All Screens' },
+                { id: 'Menu / Checkout', label: 'Menu / Checkout' },
+                { id: 'Kitchen', label: 'Kitchen' },
+                { id: 'Admin', label: 'Admin' },
+                { id: 'WhatsApp', label: 'WhatsApp' },
+              ].map((pill) => {
+                const active = logScreenFilter === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setLogScreenFilter(pill.id)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition ${
+                      active
+                        ? 'bg-[#2C1A11] text-white border-[#2C1A11]'
+                        : 'bg-white text-stone-600 border-stone-200 hover:border-stone-300'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="bg-white rounded-3xl border border-stone-200 shadow-sm overflow-hidden">
+              {loadingLogs && activityLogs.length === 0 ? (
+                <div className="p-10 text-center text-sm text-stone-500 flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Loading activity logs…
+                </div>
+              ) : activityLogs.length === 0 ? (
+                <div className="p-10 text-center text-sm text-stone-500">
+                  No activity recorded yet for this filter. Place an order or update an item to see live logs.
+                </div>
+              ) : (
+                <div className="divide-y divide-stone-100">
+                  {activityLogs
+                    .filter((l) => logScreenFilter === 'all' || l.screen === logScreenFilter)
+                    .map((log) => {
+                      const dt = log.created_at ? new Date(log.created_at) : null;
+                      const timeStr = dt
+                        ? dt.toLocaleTimeString('en-IN', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                          })
+                        : '—';
+                      const dateStr = dt
+                        ? dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+                        : '';
+                      const screenColor =
+                        log.screen === 'Kitchen'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : log.screen === 'Menu / Checkout'
+                          ? 'bg-blue-50 text-blue-800 border-blue-200'
+                          : log.screen === 'WhatsApp'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-stone-100 text-stone-700 border-stone-200';
+                      return (
+                        <div
+                          key={log.id}
+                          className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-stone-50/70 transition"
+                        >
+                          <div className="flex items-start sm:items-center gap-3 min-w-0">
+                            <div className="font-mono text-[11px] text-stone-500 shrink-0 w-24">
+                              <div className="font-bold text-stone-800">{timeStr}</div>
+                              <div className="text-[10px]">{dateStr}</div>
+                            </div>
+                            <span
+                              className={`text-[10px] font-mono uppercase tracking-[0.08em] px-2.5 py-1 rounded-full border font-bold shrink-0 ${screenColor}`}
+                            >
+                              {log.screen}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-stone-900 truncate sm:whitespace-normal">
+                                {log.summary}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] font-mono text-stone-500">
+                                <span>Actor: {log.actor || 'System'}</span>
+                                {log.token_no && <span>· Token #{log.token_no}</span>}
+                                {log.table_no && <span>· Table #{log.table_no}</span>}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="font-mono text-[10px] text-stone-400 shrink-0 self-end sm:self-center">
+                            {log.action}
+                          </span>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </main>

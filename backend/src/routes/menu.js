@@ -3,6 +3,7 @@ const router = express.Router();
 const db = require('../config/db');
 const { predictQueueEta } = require('../services/etaService');
 const { generateMenuUpsellPairings, clearUpsellCache } = require('../services/aiService');
+const { recordActivity } = require('../services/activityLogService');
 
 function triggerBackgroundUpsellRefresh() {
   clearUpsellCache();
@@ -122,6 +123,15 @@ router.post('/', async (req, res) => {
     );
     const created = rows[0];
     triggerBackgroundUpsellRefresh();
+    await recordActivity(
+      {
+        screen: 'Admin',
+        action: 'menu_item_created',
+        actor: 'Admin',
+        summary: `Added menu item "${created.name}" (₹${Number(created.price)}) in ${created.category}`,
+      },
+      req.app.get('io')
+    );
     res.status(201).json({
       ...created,
       price: Number(created.price),
@@ -210,6 +220,16 @@ router.put('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Menu item not found' });
     }
 
+    await recordActivity(
+      {
+        screen: 'Admin',
+        action: 'menu_item_updated',
+        actor: 'Admin',
+        summary: `Updated menu item "${rows[0].name}" (₹${Number(rows[0].price)} · ${rows[0].active ? 'Active' : 'Paused'})`,
+      },
+      req.app.get('io')
+    );
+
     res.json({
       ...rows[0],
       price: Number(rows[0].price),
@@ -230,6 +250,15 @@ router.delete('/:id', async (req, res) => {
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Menu item not found' });
     }
+    await recordActivity(
+      {
+        screen: 'Admin',
+        action: 'menu_item_deleted',
+        actor: 'Admin',
+        summary: `Deleted menu item #${rows[0].id}`,
+      },
+      req.app.get('io')
+    );
     res.json({ deleted: true, id: rows[0].id });
   } catch (err) {
     console.error('Error deleting menu item:', err);

@@ -12,12 +12,14 @@ import {
   Check,
   StickyNote,
   Printer,
+  Banknote,
 } from 'lucide-react';
 import {
   getKitchenOrders,
   updateOrderStatus,
   updateOrderNotes,
   completeTableOrders,
+  collectCashPayment,
 } from '../services/api';
 import { subscribeRoom } from '../services/realtime';
 import {
@@ -342,6 +344,20 @@ function Kitchen() {
     }
   };
 
+  const handleCollectCash = async (orderId) => {
+    try {
+      setBusyId(orderId);
+      const res = await collectCashPayment(orderId);
+      if (res?.order) {
+        setOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+      }
+    } catch (err) {
+      console.error('Failed to mark cash payment complete:', err);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleCopyTableBill = async (table) => {
     try {
       await navigator.clipboard.writeText(buildTableBillCopyText(table));
@@ -623,6 +639,20 @@ function Kitchen() {
                           )}
                         </button>
                       </div>
+                      {table.orders
+                        .filter((o) => Number(o.cash_due_amount || 0) > 0)
+                        .map((o) => (
+                          <button
+                            key={o.id}
+                            type="button"
+                            onClick={() => handleCollectCash(o.id)}
+                            disabled={busyId === o.id}
+                            className="w-full py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-[#17171A] font-display font-bold text-xs transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                          >
+                            <Banknote className="w-4 h-4" />
+                            #{o.token_no || o.id} · Payment Complete (Cash ₹{Number(o.cash_due_amount).toFixed(0)})
+                          </button>
+                        ))}
                       <button
                         type="button"
                         onClick={() => handleSettleTable(table.table_no)}
@@ -690,6 +720,10 @@ function Kitchen() {
                                 : 'READY FOR PICKUP'
                               : isPreparing
                               ? 'PREPARING'
+                              : Number(order.cash_due_amount || 0) > 0
+                              ? order.payment_status === 'partial_paid'
+                                ? 'SPLIT PAY'
+                                : 'CASH ORDER'
                               : 'NEW PAID'}
                           </span>
                           <span
@@ -701,6 +735,16 @@ function Kitchen() {
                           >
                             {order.table_no ? `TABLE #${order.table_no}` : 'COUNTER'}
                           </span>
+                          {Number(order.cash_due_amount || 0) > 0 && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-[0.1em] px-2.5 py-0.5 rounded-full font-bold bg-amber-500/20 text-amber-300 border border-amber-400/40">
+                              <Banknote className="w-3 h-3" />
+                              {order.payment_status === 'partial_paid'
+                                ? `₹${Number(order.online_paid_amount || 0).toFixed(0)} ONLINE · ₹${Number(
+                                    order.cash_due_amount
+                                  ).toFixed(0)} CASH DUE`
+                                : `CASH DUE ₹${Number(order.cash_due_amount).toFixed(0)}`}
+                            </span>
+                          )}
                         </div>
                         <div className="flex items-baseline gap-2.5 mt-2">
                           <span className="font-display font-extrabold text-5xl text-white font-tabular tracking-tight">
@@ -852,6 +896,17 @@ function Kitchen() {
 
                   {/* Action Buttons */}
                   <div className="pt-2 space-y-2">
+                    {Number(order.cash_due_amount || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleCollectCash(order.id)}
+                        disabled={busyId === order.id}
+                        className="w-full py-2.5 rounded-full bg-amber-400 hover:bg-amber-300 text-[#17171A] font-display font-bold text-xs sm:text-sm transition flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        <Banknote className="w-4 h-4" />
+                        Payment Complete (Cash ₹{Number(order.cash_due_amount).toFixed(0)})
+                      </button>
+                    )}
                     {isQueued && (
                       <div className="grid grid-cols-2 gap-2">
                         <button

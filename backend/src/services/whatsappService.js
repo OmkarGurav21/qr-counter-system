@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const { getBridgeStatus, sendViaWebBridge } = require('./whatsappWebBridge');
+const { recordActivity } = require('./activityLogService');
 
 function normalizeWhatsAppNumber(raw) {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -228,6 +229,16 @@ async function dispatchWhatsApp({
   );
 
   const logEntry = rows[0];
+  await recordActivity(
+    {
+      screen: 'WhatsApp',
+      action: `whatsapp_${messageType}`,
+      actor: 'System',
+      orderId,
+      summary: `WhatsApp ${messageType} (${deliveryStatus}) sent to ${toDigits} via ${provider}`,
+    },
+    io
+  );
   if (io) {
     if (orderId) {
       io.to(`order:${orderId}`).emit('whatsapp-dispatched', logEntry);

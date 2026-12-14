@@ -285,8 +285,25 @@ async function ensureSchema({ seed = true } = {}) {
 
       CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_date_token ON orders(order_date, token_no);
       ALTER TABLE orders ADD COLUMN IF NOT EXISTS table_no INTEGER;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method VARCHAR(20) NOT NULL DEFAULT 'online';
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS online_paid_amount NUMERIC(10,2) NOT NULL DEFAULT 0;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS cash_due_amount NUMERIC(10,2) NOT NULL DEFAULT 0;
+      ALTER TABLE orders ADD COLUMN IF NOT EXISTS cash_paid_amount NUMERIC(10,2) NOT NULL DEFAULT 0;
       ALTER TABLE cafe_settings ADD COLUMN IF NOT EXISTS service_mode VARCHAR(20) DEFAULT 'hybrid';
       ALTER TABLE cafe_settings ADD COLUMN IF NOT EXISTS table_count INTEGER DEFAULT 8;
+
+      CREATE TABLE IF NOT EXISTS activity_logs (
+        id SERIAL PRIMARY KEY,
+        screen VARCHAR(40) NOT NULL,
+        action VARCHAR(60) NOT NULL,
+        actor VARCHAR(60) DEFAULT 'System',
+        order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+        token_no INTEGER,
+        table_no INTEGER,
+        summary TEXT NOT NULL,
+        metadata TEXT DEFAULT '{}',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
     `);
   } else {
     await db.execRaw(`
@@ -373,10 +390,27 @@ async function ensureSchema({ seed = true } = {}) {
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP
       );
 
+      CREATE TABLE IF NOT EXISTS activity_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        screen TEXT NOT NULL,
+        action TEXT NOT NULL,
+        actor TEXT DEFAULT 'System',
+        order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+        token_no INTEGER,
+        table_no INTEGER,
+        summary TEXT NOT NULL,
+        metadata TEXT DEFAULT '{}',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      );
+
       CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_date_token ON orders(order_date, token_no);
     `);
     for (const stmt of [
       'ALTER TABLE orders ADD COLUMN table_no INTEGER',
+      "ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'online'",
+      'ALTER TABLE orders ADD COLUMN online_paid_amount REAL NOT NULL DEFAULT 0',
+      'ALTER TABLE orders ADD COLUMN cash_due_amount REAL NOT NULL DEFAULT 0',
+      'ALTER TABLE orders ADD COLUMN cash_paid_amount REAL NOT NULL DEFAULT 0',
       "ALTER TABLE cafe_settings ADD COLUMN service_mode TEXT DEFAULT 'hybrid'",
       'ALTER TABLE cafe_settings ADD COLUMN table_count INTEGER DEFAULT 8',
     ]) {

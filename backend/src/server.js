@@ -13,6 +13,7 @@ const menuRoutes = require('./routes/menu');
 const orderRoutes = require('./routes/orders');
 const aiRoutes = require('./routes/ai');
 const settingsRoutes = require('./routes/settings');
+const logsRoutes = require('./routes/logs');
 
 const app = express();
 const server = http.createServer(app);
@@ -36,6 +37,7 @@ app.use('/api/menu', menuRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/logs', logsRoutes);
 
 // Health check
 app.get('/api/health', async (req, res) => {

@@ -2,6 +2,7 @@ const express = require('express');
 const QRCode = require('qrcode');
 const router = express.Router();
 const db = require('../config/db');
+const { recordActivity } = require('../services/activityLogService');
 const { getPaymentMode } = require('../services/paymentService');
 const { getWhatsAppMode } = require('../services/whatsappService');
 const {
@@ -89,6 +90,15 @@ router.put('/', async (req, res) => {
         validMode,
         parsedCount,
       ]
+    );
+    await recordActivity(
+      {
+        screen: 'Admin',
+        action: 'settings_updated',
+        actor: 'Admin',
+        summary: `Updated cafe settings (Mode: ${rows[0].service_mode}, Tables: ${rows[0].table_count})`,
+      },
+      req.app.get('io')
     );
     res.json(rows[0]);
   } catch (err) {

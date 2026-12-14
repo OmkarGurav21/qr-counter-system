@@ -121,8 +121,13 @@ function PaymentModal({ checkoutData, onSuccess, onClose, onError }) {
               Instant UPI Pay
             </span>
             <h3 className="font-display font-bold text-3xl mt-2.5 font-tabular">
-              Pay ₹{Number(checkoutData.amount).toFixed(0)}
+              Pay ₹{Number(checkoutData.onlineAmount ?? checkoutData.amount).toFixed(0)}
             </h3>
+            {checkoutData.paymentMethod === 'split' && Number(checkoutData.cashDueAmount || 0) > 0 && (
+              <p className="text-[11px] font-mono text-amber-200 mt-1">
+                Split Pay · + ₹{Number(checkoutData.cashDueAmount).toFixed(0)} Cash at Counter
+              </p>
+            )}
             <p className="text-xs text-[#EED7C5] mt-0.5 font-medium">
               {checkoutData.customer.name} · +{checkoutData.customer.whatsappNumber}
             </p>
