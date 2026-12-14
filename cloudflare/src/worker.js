@@ -244,8 +244,9 @@ async function predictQueueEta(env, candidateItems = []) {
 async function getOrderWithDetails(env, orderId) {
   const order = await env.DB.prepare(
     `SELECT id, token_no, table_no, order_date, customer_name, whatsapp_number, notes,
-            total_amount, estimated_minutes, payment_status, payment_provider,
-            payment_order_id, payment_id, status, whatsapp_receipt_status,
+            total_amount, estimated_minutes, payment_status, payment_method,
+            online_paid_amount, cash_due_amount, cash_paid_amount,
+            payment_provider, payment_order_id, payment_id, status, whatsapp_receipt_status,
             whatsapp_ready_status, paid_at, ready_at, completed_at, created_at
      FROM orders WHERE id = ?`
   )
@@ -271,9 +272,81 @@ async function getOrderWithDetails(env, orderId) {
   return {
     ...order,
     total_amount: Number(order.total_amount),
+    online_paid_amount: Number(order.online_paid_amount || 0),
+    cash_due_amount: Number(order.cash_due_amount || 0),
+    cash_paid_amount: Number(order.cash_paid_amount || 0),
     items: items.map((i) => ({ ...i, price: Number(i.price) })),
     whatsappLogs,
   };
+}
+
+let _extendedSchemaReady = false;
+async function ensureExtendedSchema(env) {
+  if (_extendedSchemaReady) return;
+  try {
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS activity_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        screen TEXT NOT NULL,
+        action TEXT NOT NULL,
+        actor TEXT DEFAULT 'System',
+        order_id INTEGER,
+        token_no INTEGER,
+        table_no INTEGER,
+        summary TEXT NOT NULL,
+        metadata TEXT DEFAULT '{}',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`
+    ).run();
+    for (const stmt of [
+      "ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'online'",
+      'ALTER TABLE orders ADD COLUMN online_paid_amount REAL NOT NULL DEFAULT 0',
+      'ALTER TABLE orders ADD COLUMN cash_due_amount REAL NOT NULL DEFAULT 0',
+      'ALTER TABLE orders ADD COLUMN cash_paid_amount REAL NOT NULL DEFAULT 0',
+    ]) {
+      try {
+        await env.DB.prepare(stmt).run();
+      } catch {
+        // column already exists
+      }
+    }
+    _extendedSchemaReady = true;
+  } catch (err) {
+    console.warn('D1 extended schema check warning:', err?.message || err);
+  }
+}
+
+async function recordActivity(
+  env,
+  { screen = 'System', action, actor = 'System', orderId = null, tokenNo = null, tableNo = null, summary, metadata = {} }
+) {
+  try {
+    await ensureExtendedSchema(env);
+    const metaJson = typeof metadata === 'string' ? metadata : JSON.stringify(metadata || {});
+    const entry = await env.DB.prepare(
+      `INSERT INTO activity_logs (screen, action, actor, order_id, token_no, table_no, summary, metadata)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       RETURNING id, screen, action, actor, order_id, token_no, table_no, summary, metadata, created_at`
+    )
+      .bind(
+        String(screen || 'System').slice(0, 40),
+        String(action || 'event').slice(0, 60),
+        String(actor || 'System').slice(0, 60),
+        orderId ? Number(orderId) : null,
+        tokenNo != null ? Number(tokenNo) : null,
+        tableNo != null ? Number(tableNo) : null,
+        String(summary || action),
+        metaJson
+      )
+      .first();
+    if (entry) {
+      await broadcastEvent(env, 'admin', 'activity-log', entry);
+    }
+    return entry;
+  } catch (err) {
+    console.warn('Activity log write skipped:', err?.message || err);
+    return null;
+  }
 }
 
 async function broadcastEvent(env, room, event, payload) {
@@ -417,6 +490,13 @@ async function dispatchWhatsApp(env, { orderId = null, recipient, messageType, b
     await broadcastEvent(env, `order:${orderId}`, 'whatsapp-dispatched', inserted);
   }
   await broadcastEvent(env, 'admin', 'whatsapp-dispatched', inserted);
+  await recordActivity(env, {
+    screen: 'WhatsApp',
+    action: `whatsapp_${messageType}`,
+    actor: 'System',
+    orderId,
+    summary: `WhatsApp ${messageType} (${deliveryStatus}) sent to ${toDigits} via ${provider}`,
+  });
 
   return inserted;
 }
@@ -917,6 +997,29 @@ export default {
 async function handleApi(request, url, env, ctx) {
   const { pathname } = url;
   const method = request.method;
+  await ensureExtendedSchema(env);
+
+  if (pathname === '/api/logs' && method === 'GET') {
+    const screen = String(url.searchParams.get('screen') || '').trim();
+    const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 150, 10), 500);
+    let results;
+    if (screen && screen !== 'all') {
+      ({ results } = await env.DB.prepare(
+        `SELECT id, screen, action, actor, order_id, token_no, table_no, summary, metadata, created_at
+         FROM activity_logs WHERE screen = ? ORDER BY id DESC LIMIT ?`
+      )
+        .bind(screen, limit)
+        .all());
+    } else {
+      ({ results } = await env.DB.prepare(
+        `SELECT id, screen, action, actor, order_id, token_no, table_no, summary, metadata, created_at
+         FROM activity_logs ORDER BY id DESC LIMIT ?`
+      )
+        .bind(limit)
+        .all());
+    }
+    return jsonResponse({ logs: results || [] });
+  }
 
   if (pathname === '/api/health' && method === 'GET') {
     await env.DB.prepare('SELECT 1 AS ok').first();
@@ -1193,10 +1296,13 @@ async function handleApi(request, url, env, ctx) {
   if (pathname === '/api/orders/kitchen' && method === 'GET') {
     const { results: orders } = await env.DB.prepare(
       `SELECT id, token_no, table_no, order_date, customer_name, whatsapp_number, notes,
-              total_amount, estimated_minutes, status, paid_at, ready_at, created_at
+              total_amount, estimated_minutes, payment_status, payment_method,
+              online_paid_amount, cash_due_amount, cash_paid_amount,
+              status, paid_at, ready_at, created_at
        FROM orders
-       WHERE payment_status = 'paid' AND status IN ('queued', 'preparing', 'ready')
-       ORDER BY paid_at ASC, id ASC`
+       WHERE payment_status IN ('paid', 'cash_pending', 'partial_paid')
+         AND status IN ('queued', 'preparing', 'ready')
+       ORDER BY created_at ASC, id ASC`
     ).all();
 
     if (orders.length === 0) return jsonResponse([]);
@@ -1205,7 +1311,8 @@ async function handleApi(request, url, env, ctx) {
       `SELECT oi.order_id, oi.menu_item_id, oi.item_name AS name, oi.unit_price AS price, oi.qty
        FROM order_items oi
        JOIN orders o ON o.id = oi.order_id
-       WHERE o.payment_status = 'paid' AND o.status IN ('queued', 'preparing', 'ready')
+       WHERE o.payment_status IN ('paid', 'cash_pending', 'partial_paid')
+         AND o.status IN ('queued', 'preparing', 'ready')
        ORDER BY oi.id ASC`
     ).all();
 
@@ -1220,6 +1327,9 @@ async function handleApi(request, url, env, ctx) {
       orders.map((o) => ({
         ...o,
         total_amount: Number(o.total_amount),
+        online_paid_amount: Number(o.online_paid_amount || 0),
+        cash_due_amount: Number(o.cash_due_amount || 0),
+        cash_paid_amount: Number(o.cash_paid_amount || 0),
         items: byOrder.get(o.id) || [],
       }))
     );
@@ -1272,6 +1382,10 @@ async function handleApi(request, url, env, ctx) {
       });
     }
 
+    const cleanMethod = ['online', 'cash', 'split'].includes(String(body.payment_method || ''))
+      ? String(body.payment_method)
+      : 'online';
+
     const [eta, settings] = await Promise.all([
       predictQueueEta(env, lineItems),
       env.DB.prepare('SELECT cafe_name, upi_id FROM cafe_settings WHERE id = 1').first(),
@@ -1280,12 +1394,136 @@ async function handleApi(request, url, env, ctx) {
     const upiId = settings?.upi_id || 'garixcafe@upi';
     const orderDate = getCafeDateString(env);
 
+    let cashDueAmount = 0;
+    let onlineChargeAmount = totalAmount;
+    if (cleanMethod === 'cash') {
+      cashDueAmount = totalAmount;
+      onlineChargeAmount = 0;
+    } else if (cleanMethod === 'split') {
+      const parsedOnline = Number(body.online_amount);
+      if (!Number.isFinite(parsedOnline) || parsedOnline <= 0 || parsedOnline >= totalAmount) {
+        return jsonResponse(
+          { error: `Enter an online amount between ₹1 and ₹${Math.max(1, totalAmount - 1)} for split payment.` },
+          400
+        );
+      }
+      onlineChargeAmount = Math.round(parsedOnline * 100) / 100;
+      cashDueAmount = Math.round((totalAmount - onlineChargeAmount) * 100) / 100;
+    }
+
+    if (cleanMethod === 'cash') {
+      let createdCashOrder = null;
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const maxRow = await env.DB.prepare(
+          'SELECT COALESCE(MAX(token_no), 100) + 1 AS next_token FROM orders WHERE order_date = ? AND token_no IS NOT NULL'
+        )
+          .bind(orderDate)
+          .first();
+        const nextToken = Number(maxRow?.next_token || 101) + attempt;
+        try {
+          createdCashOrder = await env.DB.prepare(
+            `INSERT INTO orders
+               (token_no, order_date, table_no, customer_name, whatsapp_number, notes, total_amount, estimated_minutes,
+                payment_status, payment_method, online_paid_amount, cash_due_amount, cash_paid_amount, payment_provider, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'cash_pending', 'cash', 0, ?, 0, 'cash', 'queued') RETURNING *`
+          )
+            .bind(
+              nextToken,
+              orderDate,
+              validTableNo,
+              cleanName,
+              normalizedPhone,
+              String(body.notes || '').trim(),
+              totalAmount,
+              eta.estimatedMinutes,
+              cashDueAmount
+            )
+            .first();
+          break;
+        } catch (err) {
+          if (!String(err.message).includes('UNIQUE') || attempt === 4) throw err;
+        }
+      }
+
+      await env.DB.batch(
+        lineItems.map((li) =>
+          env.DB.prepare(
+            `INSERT INTO order_items (order_id, menu_item_id, item_name, unit_price, qty)
+             VALUES (?, ?, ?, ?, ?)`
+          ).bind(createdCashOrder.id, li.menu_item_id, li.name, li.price, li.qty)
+        )
+      );
+
+      const completeOrder = await getOrderWithDetails(env, createdCashOrder.id);
+      await broadcastEvent(env, 'kitchen', 'new-order', completeOrder);
+      await broadcastEvent(env, `order:${createdCashOrder.id}`, 'order-updated', completeOrder);
+
+      await recordActivity(env, {
+        screen: 'Menu / Checkout',
+        action: 'order_cash_placed',
+        actor: cleanName,
+        orderId: completeOrder.id,
+        tokenNo: completeOrder.token_no,
+        tableNo: completeOrder.table_no,
+        summary: `Cash order #${completeOrder.token_no} placed (${validTableNo ? `Table #${validTableNo}` : 'Counter'}) · ₹${totalAmount} Cash Due`,
+      });
+
+      const runCashReceipt = async () => {
+        const whatsappLog = await dispatchWhatsApp(env, {
+          orderId: completeOrder.id,
+          recipient: completeOrder.whatsapp_number,
+          messageType: 'receipt',
+          body: buildReceiptMessage(cafeName, completeOrder),
+          templateName: env.WHATSAPP_TEMPLATE_RECEIPT || '',
+          templateParams: [
+            completeOrder.customer_name,
+            `#${completeOrder.token_no}`,
+            cafeName,
+            `₹${Number(completeOrder.total_amount).toFixed(0)}`,
+            `${completeOrder.estimated_minutes} mins`,
+          ],
+        });
+        await env.DB.prepare('UPDATE orders SET whatsapp_receipt_status = ? WHERE id = ?')
+          .bind(whatsappLog.delivery_status, completeOrder.id)
+          .run();
+        return whatsappLog;
+      };
+
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(runCashReceipt().catch((err) => console.error('Async cash receipt error:', err)));
+      } else {
+        runCashReceipt().catch((err) => console.error('Async cash receipt error:', err));
+      }
+
+      return jsonResponse(
+        {
+          instantCash: true,
+          orderId: completeOrder.id,
+          tableNo: validTableNo,
+          amount: totalAmount,
+          order: completeOrder,
+        },
+        201
+      );
+    }
+
     const createdOrder = await env.DB.prepare(
       `INSERT INTO orders
-         (order_date, table_no, customer_name, whatsapp_number, notes, total_amount, estimated_minutes, payment_status, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 'awaiting_payment') RETURNING *`
+         (order_date, table_no, customer_name, whatsapp_number, notes, total_amount, estimated_minutes,
+          payment_status, payment_method, online_paid_amount, cash_due_amount, cash_paid_amount, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, 0, ?, 0, 'awaiting_payment') RETURNING *`
     )
-      .bind(orderDate, validTableNo, cleanName, normalizedPhone, String(body.notes || '').trim(), totalAmount, eta.estimatedMinutes)
+      .bind(
+        orderDate,
+        validTableNo,
+        cleanName,
+        normalizedPhone,
+        String(body.notes || '').trim(),
+        totalAmount,
+        eta.estimatedMinutes,
+        cleanMethod,
+        cashDueAmount
+      )
       .first();
 
     await env.DB.batch(
@@ -1298,7 +1536,7 @@ async function handleApi(request, url, env, ctx) {
     );
 
     const mode = getPaymentMode(env);
-    const amountPaise = Math.round(totalAmount * 100);
+    const amountPaise = Math.round(onlineChargeAmount * 100);
     let session;
 
     if (mode === 'razorpay') {
@@ -1330,11 +1568,26 @@ async function handleApi(request, url, env, ctx) {
       .bind(session.provider, session.paymentOrderId, createdOrder.id)
       .run();
 
+    await recordActivity(env, {
+      screen: 'Menu / Checkout',
+      action: cleanMethod === 'split' ? 'checkout_split_started' : 'checkout_online_started',
+      actor: cleanName,
+      orderId: createdOrder.id,
+      tableNo: validTableNo,
+      summary:
+        cleanMethod === 'split'
+          ? `Split checkout started: ₹${onlineChargeAmount} online + ₹${cashDueAmount} cash`
+          : `Online checkout started for ₹${totalAmount}`,
+    });
+
     return jsonResponse(
       {
         orderId: createdOrder.id,
         tableNo: validTableNo,
         amount: totalAmount,
+        onlineAmount: onlineChargeAmount,
+        cashDueAmount,
+        paymentMethod: cleanMethod,
         estimatedMinutes: eta.estimatedMinutes,
         ordersAhead: eta.ordersAhead,
         upiId,
@@ -1352,7 +1605,7 @@ async function handleApi(request, url, env, ctx) {
     const existing = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first();
     if (!existing) return jsonResponse({ error: 'Order not found' }, 404);
 
-    if (existing.payment_status === 'paid') {
+    if (existing.payment_status === 'paid' || existing.payment_status === 'partial_paid') {
       return jsonResponse({ order: await getOrderWithDetails(env, orderId), alreadyPaid: true });
     }
 
@@ -1387,9 +1640,15 @@ async function handleApi(request, url, env, ctx) {
     const freshEta = await predictQueueEta(env, itemRows);
     const paidAt = new Date().toISOString();
 
+    const isSplit = existing.payment_method === 'split' && Number(existing.cash_due_amount || 0) > 0;
+    const nextPaymentStatus = isSplit ? 'partial_paid' : 'paid';
+    const onlinePaidAmount = isSplit
+      ? Math.max(0, Math.round((Number(existing.total_amount) - Number(existing.cash_due_amount || 0)) * 100) / 100)
+      : Number(existing.total_amount);
+
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const maxRow = await env.DB.prepare(
-        "SELECT COALESCE(MAX(token_no), 100) + 1 AS next_token FROM orders WHERE order_date = ? AND payment_status = 'paid'"
+        'SELECT COALESCE(MAX(token_no), 100) + 1 AS next_token FROM orders WHERE order_date = ? AND token_no IS NOT NULL'
       )
         .bind(existing.order_date)
         .first();
@@ -1397,11 +1656,11 @@ async function handleApi(request, url, env, ctx) {
       try {
         await env.DB.prepare(
           `UPDATE orders
-           SET token_no = ?, payment_status = 'paid', payment_id = ?,
+           SET token_no = ?, payment_status = ?, online_paid_amount = ?, payment_id = ?,
                status = 'queued', estimated_minutes = ?, paid_at = ?
-           WHERE id = ? AND payment_status != 'paid'`
+           WHERE id = ? AND payment_status NOT IN ('paid', 'partial_paid', 'cash_pending')`
         )
-          .bind(nextToken, paymentId, freshEta.estimatedMinutes, paidAt, orderId)
+          .bind(nextToken, nextPaymentStatus, onlinePaidAmount, paymentId, freshEta.estimatedMinutes, paidAt, orderId)
           .run();
         break;
       } catch (err) {
@@ -1415,6 +1674,18 @@ async function handleApi(request, url, env, ctx) {
 
     await broadcastEvent(env, 'kitchen', 'new-order', completeOrder);
     await broadcastEvent(env, `order:${orderId}`, 'order-updated', completeOrder);
+
+    await recordActivity(env, {
+      screen: 'Menu / Checkout',
+      action: isSplit ? 'payment_split_online_verified' : 'payment_online_verified',
+      actor: completeOrder.customer_name,
+      orderId: completeOrder.id,
+      tokenNo: completeOrder.token_no,
+      tableNo: completeOrder.table_no,
+      summary: isSplit
+        ? `Order #${completeOrder.token_no} online portion ₹${onlinePaidAmount} verified (₹${completeOrder.cash_due_amount} cash due)`
+        : `Order #${completeOrder.token_no} online payment ₹${onlinePaidAmount} verified`,
+    });
 
     const runReceiptWhatsApp = async () => {
       const whatsappLog = await dispatchWhatsApp(env, {
@@ -1452,6 +1723,46 @@ async function handleApi(request, url, env, ctx) {
     return jsonResponse({ order: completeOrder, whatsappPending: true });
   }
 
+  const collectCashMatch = pathname.match(/^\/api\/orders\/(\d+)\/collect-cash$/);
+  if (collectCashMatch && method === 'POST') {
+    const orderId = Number(collectCashMatch[1]);
+    const existing = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first();
+    if (!existing) return jsonResponse({ error: 'Order not found' }, 404);
+
+    const cashDue = Number(existing.cash_due_amount || 0);
+    if (cashDue <= 0 && existing.payment_status === 'paid') {
+      return jsonResponse({ order: await getOrderWithDetails(env, orderId), alreadyPaid: true });
+    }
+
+    const collectedAmount = cashDue > 0 ? cashDue : Number(existing.total_amount || 0);
+    const totalCashPaid = Number(existing.cash_paid_amount || 0) + collectedAmount;
+    const paidAt = existing.paid_at || new Date().toISOString();
+
+    await env.DB.prepare(
+      `UPDATE orders
+       SET payment_status = 'paid', cash_paid_amount = ?, cash_due_amount = 0, paid_at = ?
+       WHERE id = ?`
+    )
+      .bind(totalCashPaid, paidAt, orderId)
+      .run();
+
+    const updated = await getOrderWithDetails(env, orderId);
+    await broadcastEvent(env, 'kitchen', 'order-updated', updated);
+    await broadcastEvent(env, `order:${orderId}`, 'order-updated', updated);
+
+    await recordActivity(env, {
+      screen: 'Kitchen',
+      action: 'cash_payment_completed',
+      actor: 'Kitchen Staff',
+      orderId: updated.id,
+      tokenNo: updated.token_no,
+      tableNo: updated.table_no,
+      summary: `Kitchen marked cash payment complete for #${updated.token_no} (₹${collectedAmount} collected)`,
+    });
+
+    return jsonResponse({ order: updated, collectedAmount });
+  }
+
   const statusMatch = pathname.match(/^\/api\/orders\/(\d+)\/status$/);
   if (statusMatch && method === 'PUT') {
     const orderId = Number(statusMatch[1]);
@@ -1462,7 +1773,7 @@ async function handleApi(request, url, env, ctx) {
 
     const existing = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first();
     if (!existing) return jsonResponse({ error: 'Order not found' }, 404);
-    if (existing.payment_status !== 'paid') {
+    if (!['paid', 'cash_pending', 'partial_paid'].includes(existing.payment_status)) {
       return jsonResponse({ error: 'Unpaid orders cannot enter kitchen workflow' }, 400);
     }
 
@@ -1479,6 +1790,15 @@ async function handleApi(request, url, env, ctx) {
     // Broadcast immediately before any external WhatsApp API/webhook call
     await broadcastEvent(env, 'kitchen', 'order-updated', updated);
     await broadcastEvent(env, `order:${orderId}`, 'order-updated', updated);
+    await recordActivity(env, {
+      screen: 'Kitchen',
+      action: `order_${status}`,
+      actor: 'Kitchen Staff',
+      orderId: updated.id,
+      tokenNo: updated.token_no,
+      tableNo: updated.table_no,
+      summary: `Order #${updated.token_no} moved to ${status.toUpperCase()}`,
+    });
 
     if (status === 'ready' && existing.status !== 'ready') {
       const runReadyWhatsApp = async () => {
@@ -1523,7 +1843,9 @@ async function handleApi(request, url, env, ctx) {
     const { results: updatedRows } = await env.DB.prepare(
       `UPDATE orders
        SET status = 'completed', completed_at = COALESCE(completed_at, ?)
-       WHERE table_no = ? AND payment_status = 'paid' AND status IN ('queued', 'preparing', 'ready')
+       WHERE table_no = ?
+         AND payment_status IN ('paid', 'cash_pending', 'partial_paid')
+         AND status IN ('queued', 'preparing', 'ready')
        RETURNING id`
     )
       .bind(completedAt, tableNo)
@@ -1537,6 +1859,13 @@ async function handleApi(request, url, env, ctx) {
       const full = await getOrderWithDetails(env, row.id);
       if (full) await broadcastEvent(env, `order:${row.id}`, 'order-updated', full);
     }
+    await recordActivity(env, {
+      screen: 'Kitchen',
+      action: 'table_bill_settled',
+      actor: 'Kitchen Staff',
+      tableNo,
+      summary: `Table #${tableNo} settled (${(updatedRows || []).length} order(s) completed)`,
+    });
     return jsonResponse({ table_no: tableNo, completedCount: (updatedRows || []).length });
   }
 
@@ -1686,6 +2015,15 @@ async function handleApi(request, url, env, ctx) {
     const updated = await getOrderWithDetails(env, orderId);
     await broadcastEvent(env, 'kitchen', 'order-updated', updated);
     await broadcastEvent(env, `order:${orderId}`, 'order-updated', updated);
+    await recordActivity(env, {
+      screen: 'Kitchen',
+      action: 'prep_note_updated',
+      actor: 'Kitchen Staff',
+      orderId: updated.id,
+      tokenNo: updated.token_no,
+      tableNo: updated.table_no,
+      summary: `Prep note updated for #${updated.token_no}: "${notes || 'cleared'}"`,
+    });
     return jsonResponse(updated);
   }
 
