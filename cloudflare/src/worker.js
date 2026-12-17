@@ -82,6 +82,7 @@ function normalizeMenuRow(row) {
   return {
     ...row,
     price: Number(row.price),
+    cost_price: Number(row.cost_price || 0),
     prep_minutes: Number(row.prep_minutes || 4),
     is_veg: Boolean(row.is_veg),
     active: Boolean(row.active),
@@ -303,6 +304,7 @@ async function ensureExtendedSchema(env) {
       'ALTER TABLE orders ADD COLUMN online_paid_amount REAL NOT NULL DEFAULT 0',
       'ALTER TABLE orders ADD COLUMN cash_due_amount REAL NOT NULL DEFAULT 0',
       'ALTER TABLE orders ADD COLUMN cash_paid_amount REAL NOT NULL DEFAULT 0',
+      'ALTER TABLE menu_items ADD COLUMN cost_price REAL NOT NULL DEFAULT 0',
     ]) {
       try {
         await env.DB.prepare(stmt).run();
@@ -310,6 +312,61 @@ async function ensureExtendedSchema(env) {
         // column already exists
       }
     }
+
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS stock_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'Kitchen Prep',
+        unit TEXT NOT NULL DEFAULT 'units',
+        par_level TEXT DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'ok',
+        current_qty TEXT DEFAULT '',
+        last_checked_by TEXT DEFAULT '',
+        last_checked_at TEXT,
+        active INTEGER DEFAULT 1,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`
+    ).run();
+
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS stock_restocks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        stock_item_id INTEGER,
+        item_name TEXT NOT NULL,
+        qty_label TEXT DEFAULT '',
+        total_cost REAL NOT NULL DEFAULT 0,
+        supplier TEXT DEFAULT '',
+        notes TEXT DEFAULT '',
+        restocked_at TEXT NOT NULL,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )`
+    ).run();
+
+    const stockCountRow = await env.DB.prepare('SELECT COUNT(*) AS count FROM stock_items').first();
+    if (Number(stockCountRow?.count || 0) === 0) {
+      const starterStock = [
+        ['Espresso Beans (House Roast)', 'Coffee & Dairy', 'kg', '3 kg', 'ok', '4.5 kg'],
+        ['Full-Cream Milk', 'Coffee & Dairy', 'L', '12 L', 'low', '6 L'],
+        ['Oat Milk Barista Edition', 'Coffee & Dairy', 'L', '4 L', 'ok', '5 L'],
+        ['Vanilla & Caramel Syrups', 'Coffee & Dairy', 'bottles', '2 bottles', 'ok', '3 bottles'],
+        ['Frozen French Fries', 'Kitchen Prep', 'kg', '5 kg', 'low', '2.5 kg'],
+        ['Peri-Peri Seasoning & Sauces', 'Kitchen Prep', 'packs', '2 packs', 'ok', '4 packs'],
+        ['Paneer & Mozzarella Block', 'Kitchen Prep', 'kg', '2 kg', 'ok', '3 kg'],
+        ['French Butter Croissants', 'Bakery', 'pcs', '12 pcs', 'out', '0 pcs'],
+        ['Brownie & Cheesecake Trays', 'Bakery', 'trays', '2 trays', 'ok', '2 trays'],
+        ['Takeaway Cups, Lids & Boxes', 'Packaging', 'sleeves', '4 sleeves', 'ok', '7 sleeves'],
+      ];
+      for (const s of starterStock) {
+        await env.DB.prepare(
+          `INSERT INTO stock_items (name, category, unit, par_level, status, current_qty, active)
+           VALUES (?, ?, ?, ?, ?, ?, 1)`
+        )
+          .bind(...s)
+          .run();
+      }
+    }
+
     _extendedSchemaReady = true;
   } catch (err) {
     console.warn('D1 extended schema check warning:', err?.message || err);
@@ -1053,7 +1110,7 @@ async function handleApi(request, url, env, ctx) {
 
   if (pathname === '/api/menu/all' && method === 'GET') {
     const { results } = await env.DB.prepare(
-      `SELECT id, name, category, description, price, prep_minutes, is_veg, active, upsell_targets, created_at
+      `SELECT id, name, category, description, price, cost_price, prep_minutes, is_veg, active, upsell_targets, created_at
        FROM menu_items ORDER BY id ASC`
     ).all();
     return jsonResponse(results.map(normalizeMenuRow));
@@ -1061,19 +1118,20 @@ async function handleApi(request, url, env, ctx) {
 
   if (pathname === '/api/menu' && method === 'POST') {
     const body = await request.json();
-    const { name, category = 'Signature', description = '', price, prep_minutes = 4, is_veg = true } = body || {};
+    const { name, category = 'Signature', description = '', price, cost_price = 0, prep_minutes = 4, is_veg = true } = body || {};
     if (!name || price === undefined || Number.isNaN(Number(price))) {
       return jsonResponse({ error: 'Valid name and price are required' }, 400);
     }
     const created = await env.DB.prepare(
-      `INSERT INTO menu_items (name, category, description, price, prep_minutes, is_veg, active)
-       VALUES (?, ?, ?, ?, ?, ?, 1) RETURNING *`
+      `INSERT INTO menu_items (name, category, description, price, cost_price, prep_minutes, is_veg, active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1) RETURNING *`
     )
       .bind(
         String(name).trim(),
         String(category || 'Signature').trim(),
         String(description || '').trim(),
         Number(price),
+        Math.max(0, Number(cost_price) || 0),
         Math.max(1, Math.min(45, Number(prep_minutes) || 4)),
         is_veg ? 1 : 0
       )
@@ -1128,6 +1186,7 @@ async function handleApi(request, url, env, ctx) {
              category = COALESCE(?, category),
              description = COALESCE(?, description),
              price = COALESCE(?, price),
+             cost_price = COALESCE(?, cost_price),
              prep_minutes = COALESCE(?, prep_minutes),
              is_veg = COALESCE(?, is_veg),
              active = COALESCE(?, active)
@@ -1138,6 +1197,7 @@ async function handleApi(request, url, env, ctx) {
           body.category !== undefined ? String(body.category).trim() : null,
           body.description !== undefined ? String(body.description).trim() : null,
           body.price !== undefined ? Number(body.price) : null,
+          body.cost_price !== undefined ? Math.max(0, Number(body.cost_price) || 0) : null,
           body.prep_minutes !== undefined ? Math.max(1, Number(body.prep_minutes)) : null,
           body.is_veg !== undefined ? (body.is_veg ? 1 : 0) : null,
           body.active !== undefined ? (body.active ? 1 : 0) : null,
@@ -1154,6 +1214,312 @@ async function handleApi(request, url, env, ctx) {
       if (!deleted) return jsonResponse({ error: 'Menu item not found' }, 404);
       return jsonResponse({ deleted: true, id: deleted.id });
     }
+  }
+
+  // INVENTORY & PROFIT PULSE ROUTES
+  const VALID_STOCK_STATUSES = new Set(['ok', 'low', 'out']);
+
+  if (pathname === '/api/inventory/summary' && method === 'GET') {
+    const today = getCafeDateString(env);
+    const from = String(url.searchParams.get('from') || today);
+    const to = String(url.searchParams.get('to') || today);
+
+    const [ordersRes, lineItemsRes, menuRes, stockRes, restocksRes] = await Promise.all([
+      env.DB.prepare(
+        `SELECT id, total_amount
+         FROM orders
+         WHERE payment_status = 'paid' AND order_date >= ? AND order_date <= ?`
+      )
+        .bind(from, to)
+        .all(),
+      env.DB.prepare(
+        `SELECT oi.menu_item_id, oi.item_name, oi.unit_price, oi.qty,
+                COALESCE(m.cost_price, 0) AS cost_price
+         FROM order_items oi
+         JOIN orders o ON o.id = oi.order_id
+         LEFT JOIN menu_items m ON m.id = oi.menu_item_id
+         WHERE o.payment_status = 'paid' AND o.order_date >= ? AND o.order_date <= ?`
+      )
+        .bind(from, to)
+        .all(),
+      env.DB.prepare('SELECT id, cost_price FROM menu_items').all(),
+      env.DB.prepare(
+        `SELECT id, name, category, unit, par_level, status, current_qty,
+                last_checked_by, last_checked_at, active, created_at
+         FROM stock_items
+         WHERE active = 1
+         ORDER BY CASE status WHEN 'out' THEN 0 WHEN 'low' THEN 1 ELSE 2 END, category ASC, id ASC`
+      ).all(),
+      env.DB.prepare(
+        `SELECT id, stock_item_id, item_name, qty_label, total_cost, supplier, notes, restocked_at, created_at
+         FROM stock_restocks
+         WHERE restocked_at >= ? AND restocked_at <= ?
+         ORDER BY restocked_at DESC, id DESC`
+      )
+        .bind(from, to)
+        .all(),
+    ]);
+
+    const orders = ordersRes.results || [];
+    const grossRevenue = orders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+    const orderCount = orders.length;
+
+    let estimatedCogs = 0;
+    const itemMap = new Map();
+    for (const li of lineItemsRes.results || []) {
+      const qty = Number(li.qty || 0);
+      const unitPrice = Number(li.unit_price || 0);
+      const costPrice = Number(li.cost_price || 0);
+      const lineRev = unitPrice * qty;
+      const lineCost = costPrice * qty;
+      estimatedCogs += lineCost;
+
+      const key = li.menu_item_id || li.item_name;
+      const prev = itemMap.get(key) || {
+        menu_item_id: li.menu_item_id,
+        item_name: li.item_name,
+        units_sold: 0,
+        revenue: 0,
+        cost: 0,
+        has_cost: costPrice > 0,
+      };
+      prev.units_sold += qty;
+      prev.revenue += lineRev;
+      prev.cost += lineCost;
+      prev.has_cost = prev.has_cost || costPrice > 0;
+      itemMap.set(key, prev);
+    }
+
+    const topItems = Array.from(itemMap.values())
+      .map((item) => ({
+        ...item,
+        revenue: Number(item.revenue.toFixed(2)),
+        cost: Number(item.cost.toFixed(2)),
+        profit: Number((item.revenue - item.cost).toFixed(2)),
+      }))
+      .sort((a, b) => b.units_sold - a.units_sold)
+      .slice(0, 6);
+
+    const restocks = (restocksRes.results || []).map((r) => ({
+      ...r,
+      total_cost: Number(r.total_cost || 0),
+    }));
+    const restockSpend = restocks.reduce((sum, r) => sum + Number(r.total_cost || 0), 0);
+    const cashProfit = grossRevenue - restockSpend;
+    const cashMarginPct = grossRevenue > 0 ? Math.round((cashProfit / grossRevenue) * 100) : 0;
+    const menuMarginProfit = grossRevenue - estimatedCogs;
+    const menuRows = menuRes.results || [];
+    const itemsWithCostCount = menuRows.filter((m) => Number(m.cost_price || 0) > 0).length;
+    const stockItems = stockRes.results || [];
+
+    return jsonResponse({
+      from,
+      to,
+      profitPulse: {
+        grossRevenue: Number(grossRevenue.toFixed(2)),
+        orderCount,
+        restockSpend: Number(restockSpend.toFixed(2)),
+        cashProfit: Number(cashProfit.toFixed(2)),
+        cashMarginPct,
+        estimatedCogs: Number(estimatedCogs.toFixed(2)),
+        menuMarginProfit: Number(menuMarginProfit.toFixed(2)),
+        itemsWithCostCount,
+        totalMenuItems: menuRows.length,
+        topItems,
+      },
+      stockItems,
+      restocks,
+      counts: {
+        total: stockItems.length,
+        ok: stockItems.filter((s) => s.status === 'ok').length,
+        low: stockItems.filter((s) => s.status === 'low').length,
+        out: stockItems.filter((s) => s.status === 'out').length,
+      },
+    });
+  }
+
+  if (pathname === '/api/inventory/items' && method === 'POST') {
+    const body = await request.json();
+    const { name, category = 'Kitchen Prep', unit = 'units', par_level = '', current_qty = '', status = 'ok' } = body || {};
+    if (!name || !String(name).trim()) {
+      return jsonResponse({ error: 'Stock item name is required' }, 400);
+    }
+    const safeStatus = VALID_STOCK_STATUSES.has(String(status).toLowerCase()) ? String(status).toLowerCase() : 'ok';
+    const created = await env.DB.prepare(
+      `INSERT INTO stock_items (name, category, unit, par_level, status, current_qty, active)
+       VALUES (?, ?, ?, ?, ?, ?, 1) RETURNING *`
+    )
+      .bind(
+        String(name).trim(),
+        String(category || 'Kitchen Prep').trim(),
+        String(unit || 'units').trim(),
+        String(par_level || '').trim(),
+        safeStatus,
+        String(current_qty || '').trim()
+      )
+      .first();
+    await broadcastEvent(env, 'admin', 'inventory-updated', { action: 'item_created', id: created?.id });
+    await broadcastEvent(env, 'kitchen', 'inventory-updated', { action: 'item_created', id: created?.id });
+    return jsonResponse(created, 201);
+  }
+
+  const stockItemMatch = pathname.match(/^\/api\/inventory\/items\/(\d+)$/);
+  if (stockItemMatch) {
+    const stockId = Number(stockItemMatch[1]);
+    if (method === 'PUT') {
+      const body = await request.json();
+      if (body?.status !== undefined && !VALID_STOCK_STATUSES.has(String(body.status).toLowerCase())) {
+        return jsonResponse({ error: 'Status must be ok, low, or out' }, 400);
+      }
+      const touchChecked = body?.status !== undefined || body?.current_qty !== undefined ? 1 : 0;
+      const updated = await env.DB.prepare(
+        `UPDATE stock_items
+         SET name = COALESCE(?, name),
+             category = COALESCE(?, category),
+             unit = COALESCE(?, unit),
+             par_level = COALESCE(?, par_level),
+             status = COALESCE(?, status),
+             current_qty = COALESCE(?, current_qty),
+             last_checked_by = COALESCE(?, last_checked_by),
+             last_checked_at = CASE WHEN ? = 1 THEN CURRENT_TIMESTAMP ELSE last_checked_at END
+         WHERE id = ? RETURNING *`
+      )
+        .bind(
+          body?.name !== undefined ? String(body.name).trim() : null,
+          body?.category !== undefined ? String(body.category).trim() : null,
+          body?.unit !== undefined ? String(body.unit).trim() : null,
+          body?.par_level !== undefined ? String(body.par_level).trim() : null,
+          body?.status !== undefined ? String(body.status).toLowerCase() : null,
+          body?.current_qty !== undefined ? String(body.current_qty).trim() : null,
+          body?.last_checked_by !== undefined ? String(body.last_checked_by).trim() : null,
+          touchChecked,
+          stockId
+        )
+        .first();
+      if (!updated) return jsonResponse({ error: 'Stock item not found' }, 404);
+      await broadcastEvent(env, 'admin', 'inventory-updated', { action: 'item_updated', id: updated.id });
+      await broadcastEvent(env, 'kitchen', 'inventory-updated', { action: 'item_updated', id: updated.id });
+      return jsonResponse(updated);
+    }
+    if (method === 'DELETE') {
+      const deleted = await env.DB.prepare('DELETE FROM stock_items WHERE id = ? RETURNING id')
+        .bind(stockId)
+        .first();
+      if (!deleted) return jsonResponse({ error: 'Stock item not found' }, 404);
+      await broadcastEvent(env, 'admin', 'inventory-updated', { action: 'item_deleted', id: deleted.id });
+      await broadcastEvent(env, 'kitchen', 'inventory-updated', { action: 'item_deleted', id: deleted.id });
+      return jsonResponse({ deleted: true, id: deleted.id });
+    }
+  }
+
+  if (pathname === '/api/inventory/eod-check' && method === 'POST') {
+    const body = await request.json();
+    const updates = body?.updates;
+    const checkedBy = String(body?.checked_by || 'Kitchen Staff').trim();
+    if (!Array.isArray(updates) || updates.length === 0) {
+      return jsonResponse({ error: 'Updates array is required' }, 400);
+    }
+    let okCount = 0;
+    let lowCount = 0;
+    let outCount = 0;
+    for (const u of updates) {
+      const safeStatus = VALID_STOCK_STATUSES.has(String(u.status).toLowerCase())
+        ? String(u.status).toLowerCase()
+        : 'ok';
+      if (safeStatus === 'ok') okCount += 1;
+      else if (safeStatus === 'low') lowCount += 1;
+      else if (safeStatus === 'out') outCount += 1;
+
+      await env.DB.prepare(
+        `UPDATE stock_items
+         SET status = ?,
+             current_qty = COALESCE(?, current_qty),
+             last_checked_by = ?,
+             last_checked_at = CURRENT_TIMESTAMP
+         WHERE id = ?`
+      )
+        .bind(
+          safeStatus,
+          u.current_qty !== undefined ? String(u.current_qty).trim() : null,
+          checkedBy,
+          Number(u.id)
+        )
+        .run();
+    }
+    await recordActivity(env, {
+      screen: 'Kitchen',
+      action: 'eod_stock_check',
+      actor: checkedBy,
+      summary: `Closing stock check: ${okCount} OK, ${lowCount} Low, ${outCount} Out`,
+    });
+    await broadcastEvent(env, 'admin', 'inventory-updated', { action: 'eod_check', okCount, lowCount, outCount });
+    await broadcastEvent(env, 'kitchen', 'inventory-updated', { action: 'eod_check', okCount, lowCount, outCount });
+    return jsonResponse({ saved: updates.length, okCount, lowCount, outCount });
+  }
+
+  if (pathname === '/api/inventory/restocks' && method === 'POST') {
+    const body = await request.json();
+    const {
+      stock_item_id = null,
+      item_name,
+      qty_label = '',
+      total_cost,
+      supplier = '',
+      notes = '',
+      restocked_at,
+    } = body || {};
+    if (!item_name || total_cost === undefined || Number.isNaN(Number(total_cost))) {
+      return jsonResponse({ error: 'Item name and restock cost are required' }, 400);
+    }
+    const dateStr = String(restocked_at || getCafeDateString(env));
+    const created = await env.DB.prepare(
+      `INSERT INTO stock_restocks (stock_item_id, item_name, qty_label, total_cost, supplier, notes, restocked_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *`
+    )
+      .bind(
+        stock_item_id ? Number(stock_item_id) : null,
+        String(item_name).trim(),
+        String(qty_label || '').trim(),
+        Math.max(0, Number(total_cost)),
+        String(supplier || '').trim(),
+        String(notes || '').trim(),
+        dateStr
+      )
+      .first();
+
+    if (stock_item_id) {
+      await env.DB.prepare(
+        `UPDATE stock_items
+         SET status = 'ok',
+             current_qty = CASE WHEN ? <> '' THEN ? ELSE current_qty END,
+             last_checked_by = 'Owner Restock',
+             last_checked_at = CURRENT_TIMESTAMP
+         WHERE id = ?`
+      )
+        .bind(String(qty_label || '').trim(), String(qty_label || '').trim(), Number(stock_item_id))
+        .run();
+    }
+
+    await recordActivity(env, {
+      screen: 'Admin',
+      action: 'stock_restocked',
+      actor: 'Owner',
+      summary: `Restocked "${created.item_name}" (${created.qty_label || 'batch'}) for ₹${Number(created.total_cost).toFixed(0)}`,
+    });
+    await broadcastEvent(env, 'admin', 'inventory-updated', { action: 'restock_logged', id: created.id });
+    await broadcastEvent(env, 'kitchen', 'inventory-updated', { action: 'restock_logged', id: created.id });
+    return jsonResponse({ ...created, total_cost: Number(created.total_cost || 0) }, 201);
+  }
+
+  const restockIdMatch = pathname.match(/^\/api\/inventory\/restocks\/(\d+)$/);
+  if (restockIdMatch && method === 'DELETE') {
+    const deleted = await env.DB.prepare('DELETE FROM stock_restocks WHERE id = ? RETURNING id')
+      .bind(Number(restockIdMatch[1]))
+      .first();
+    if (!deleted) return jsonResponse({ error: 'Restock entry not found' }, 404);
+    await broadcastEvent(env, 'admin', 'inventory-updated', { action: 'restock_deleted', id: deleted.id });
+    await broadcastEvent(env, 'kitchen', 'inventory-updated', { action: 'restock_deleted', id: deleted.id });
+    return jsonResponse({ deleted: true, id: deleted.id });
   }
 
   // ORDER ROUTES

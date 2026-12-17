@@ -73,7 +73,7 @@ router.get('/', async (req, res) => {
 router.get('/all', async (req, res) => {
   try {
     const { rows } = await db.query(
-      `SELECT id, name, category, description, price, prep_minutes, is_veg, active, upsell_targets, created_at
+      `SELECT id, name, category, description, price, cost_price, prep_minutes, is_veg, active, upsell_targets, created_at
        FROM menu_items
        ORDER BY id ASC`
     );
@@ -82,6 +82,7 @@ router.get('/all', async (req, res) => {
       rows.map((row) => ({
         ...row,
         price: Number(row.price),
+        cost_price: Number(row.cost_price || 0),
         prep_minutes: Number(row.prep_minutes || 4),
         upsell_targets: safeParseJson(row.upsell_targets, []),
       }))
@@ -99,6 +100,7 @@ router.post('/', async (req, res) => {
     category = 'Signature',
     description = '',
     price,
+    cost_price = 0,
     prep_minutes = 4,
     is_veg = true,
   } = req.body;
@@ -109,14 +111,15 @@ router.post('/', async (req, res) => {
 
   try {
     const { rows } = await db.query(
-      `INSERT INTO menu_items (name, category, description, price, prep_minutes, is_veg, active)
-       VALUES ($1, $2, $3, $4, $5, $6, true)
+      `INSERT INTO menu_items (name, category, description, price, cost_price, prep_minutes, is_veg, active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, true)
        RETURNING *`,
       [
         String(name).trim(),
         String(category || 'Signature').trim(),
         String(description || '').trim(),
         Number(price),
+        Math.max(0, Number(cost_price) || 0),
         Math.max(1, Math.min(45, Number(prep_minutes) || 4)),
         Boolean(is_veg),
       ]
@@ -135,6 +138,7 @@ router.post('/', async (req, res) => {
     res.status(201).json({
       ...created,
       price: Number(created.price),
+      cost_price: Number(created.cost_price || 0),
       upsell_targets: safeParseJson(created.upsell_targets, []),
     });
   } catch (err) {
@@ -190,7 +194,7 @@ router.post('/bulk', async (req, res) => {
 // PUT /api/menu/:id - Update menu item
 router.put('/:id', async (req, res) => {
   const { id } = req.params;
-  const { name, category, description, price, prep_minutes, is_veg, active } = req.body;
+  const { name, category, description, price, cost_price, prep_minutes, is_veg, active } = req.body;
 
   try {
     const { rows } = await db.query(
@@ -199,16 +203,18 @@ router.put('/:id', async (req, res) => {
            category = COALESCE($2, category),
            description = COALESCE($3, description),
            price = COALESCE($4, price),
-           prep_minutes = COALESCE($5, prep_minutes),
-           is_veg = COALESCE($6, is_veg),
-           active = COALESCE($7, active)
-       WHERE id = $8
+           cost_price = COALESCE($5, cost_price),
+           prep_minutes = COALESCE($6, prep_minutes),
+           is_veg = COALESCE($7, is_veg),
+           active = COALESCE($8, active)
+       WHERE id = $9
        RETURNING *`,
       [
         name !== undefined ? String(name).trim() : null,
         category !== undefined ? String(category).trim() : null,
         description !== undefined ? String(description).trim() : null,
         price !== undefined ? Number(price) : null,
+        cost_price !== undefined ? Math.max(0, Number(cost_price) || 0) : null,
         prep_minutes !== undefined ? Math.max(1, Number(prep_minutes)) : null,
         is_veg !== undefined ? Boolean(is_veg) : null,
         active !== undefined ? Boolean(active) : null,
@@ -233,6 +239,7 @@ router.put('/:id', async (req, res) => {
     res.json({
       ...rows[0],
       price: Number(rows[0].price),
+      cost_price: Number(rows[0].cost_price || 0),
       upsell_targets: safeParseJson(rows[0].upsell_targets, []),
     });
   } catch (err) {

@@ -13,7 +13,9 @@ import {
   StickyNote,
   Printer,
   Banknote,
+  ClipboardCheck,
 } from 'lucide-react';
+import KitchenStockCheck from '../components/KitchenStockCheck';
 import {
   getKitchenOrders,
   updateOrderStatus,
@@ -519,6 +521,7 @@ function Kitchen() {
             { id: 'prep', label: `In Kitchen (${counts.queued + counts.preparing})` },
             { id: 'ready', label: `Ready (${counts.ready})` },
             { id: 'tables', label: `Table Bills (${tableBills.length})` },
+            { id: 'stock', label: 'Closing Stock' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -541,9 +544,11 @@ function Kitchen() {
         </div>
       </div>
 
-      {/* Tickets Grid / Table Bills Grid */}
+      {/* Tickets Grid / Table Bills Grid / Closing Stock */}
       <main className="max-w-7xl mx-auto mt-6">
-        {filter === 'tables' ? (
+        {filter === 'stock' ? (
+          <KitchenStockCheck />
+        ) : filter === 'tables' ? (
           tableBills.length === 0 ? (
             <div className="bg-[#15171D] border border-white/10 rounded-[28px] h-80 flex flex-col items-center justify-center text-center p-6">
               <div className="w-12 h-12 rounded-2xl bg-[#F7DEC4]/10 border border-[#F7DEC4]/25 text-[#F7DEC4] flex items-center justify-center mb-3.5">

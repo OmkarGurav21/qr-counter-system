@@ -24,7 +24,9 @@ import {
   Wand2,
   PackageCheck,
   Clock,
+  TrendingUp,
 } from 'lucide-react';
+import StockProfitPanel from '../components/StockProfitPanel';
 import {
   getAllMenu,
   addMenuItem,
@@ -232,6 +234,7 @@ function Admin() {
       const updated = await updateMenuItem(id, {
         ...editData,
         price: parseFloat(editData.price),
+        cost_price: parseFloat(editData.cost_price) || 0,
         prep_minutes: parseInt(editData.prep_minutes, 10) || 4,
       });
       setItems((prev) => prev.map((i) => (i.id === id ? updated : i)));
@@ -565,7 +568,8 @@ function Admin() {
         <div className="max-w-6xl mx-auto px-4 sm:px-6 flex gap-2 overflow-x-auto hide-scrollbar pb-3.5">
           {[
             { id: 'menu', label: 'Menu & AI Upsells', icon: UtensilsCrossed },
-            { id: 'billing', label: 'Billing & Inventory', icon: FileSpreadsheet },
+            { id: 'stock', label: 'Stock & Profit', icon: TrendingUp },
+            { id: 'billing', label: 'Billing & Exports', icon: FileSpreadsheet },
             { id: 'importer', label: 'AI Photo-to-Menu', icon: Upload },
             { id: 'qr', label: 'QR & Table Standees', icon: QrCode },
             { id: 'digest', label: 'AI Digest & WhatsApp', icon: BarChart3 },
@@ -774,6 +778,7 @@ function Admin() {
                     <th className="px-4 py-3">Item</th>
                     <th className="px-4 py-3">Category</th>
                     <th className="px-4 py-3">Price</th>
+                    <th className="px-4 py-3">Cost (Est.)</th>
                     <th className="px-4 py-3">Prep</th>
                     <th className="px-4 py-3">AI Upsells</th>
                     <th className="px-4 py-3 text-center">Active</th>
@@ -812,6 +817,16 @@ function Admin() {
                               value={editData.price}
                               onChange={(e) => setEditData({ ...editData, price: e.target.value })}
                               className="w-20 px-2.5 py-1.5 border rounded-lg text-sm font-mono"
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <input
+                              type="number"
+                              min="0"
+                              placeholder="0"
+                              value={editData.cost_price ?? ''}
+                              onChange={(e) => setEditData({ ...editData, cost_price: e.target.value })}
+                              className="w-20 px-2.5 py-1.5 border rounded-lg text-xs font-mono"
                             />
                           </td>
                           <td className="px-4 py-3">
@@ -857,6 +872,9 @@ function Admin() {
                           <td className="px-4 py-3 text-xs text-stone-600">{item.category}</td>
                           <td className="px-4 py-3 font-mono font-bold">
                             ₹{Number(item.price).toFixed(0)}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-xs text-stone-500">
+                            {Number(item.cost_price) > 0 ? `₹${Number(item.cost_price).toFixed(0)}` : '—'}
                           </td>
                           <td className="px-4 py-3 font-mono text-xs text-stone-500">
                             {item.prep_minutes}m
@@ -915,6 +933,9 @@ function Admin() {
             </div>
           </div>
         )}
+
+        {/* TAB: STOCK & PROFIT PULSE */}
+        {activeTab === 'stock' && <StockProfitPanel onNotify={setAdminError} />}
 
         {/* TAB 2: BILLING & INVENTORY SOFTWARE INTEROP */}
         {activeTab === 'billing' && (

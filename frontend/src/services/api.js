@@ -111,4 +111,20 @@ export const connectWhatsAppWeb = async (forceNew = false, phoneNumber = '') =>
 export const disconnectWhatsAppWeb = async () =>
   (await api.post('/settings/whatsapp-web/disconnect')).data;
 
+// Stock & Profit Pulse
+export const getInventorySummary = async ({ from, to } = {}) =>
+  (await api.get('/inventory/summary', { params: { from, to } })).data;
+export const addStockItem = async (payload) =>
+  (await api.post('/inventory/items', payload)).data;
+export const updateStockItem = async (id, payload) =>
+  (await api.put(`/inventory/items/${id}`, payload)).data;
+export const submitEodStockCheck = async (payload) =>
+  (await api.post('/inventory/eod-check', payload)).data;
+export const deleteStockItem = async (id) =>
+  (await api.delete(`/inventory/items/${id}`)).data;
+export const logStockRestock = async (payload) =>
+  (await api.post('/inventory/restocks', payload)).data;
+export const deleteStockRestock = async (id) =>
+  (await api.delete(`/inventory/restocks/${id}`)).data;
+
 export default api;
